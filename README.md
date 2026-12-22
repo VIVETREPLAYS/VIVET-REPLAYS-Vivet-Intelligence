@@ -72,9 +72,36 @@ La app necesita un servidor Node en ejecución (no vale como web estática). Sir
 3. En las variables de entorno define:
    - `NODE_ENV=production`
    - `SESSION_SECRET=<cadena aleatoria de 32 o más caracteres>` (opcional pero recomendado; genera una con `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`)
-   - `VIVET_DATA_DIR=<ruta del disco persistente>` (por ejemplo `/var/data`)
+   - `SUPABASE_URL=https://<proyecto>.supabase.co` y `SUPABASE_SERVICE_KEY=<service_role key del proyecto>` (opcionales; necesarias juntas para la persistencia en Supabase)
+   - `VIVET_DATA_DIR=<ruta de la caché local>` (opcional; por ejemplo `/app/data`)
    - `PORT` normalmente lo asigna el hosting; no lo fijes salvo que te lo pidan.
-4. Añade un **disco/volumen persistente** y móntalo en la ruta que diste a `VIVET_DATA_DIR`. Sin disco persistente, las cuentas se borran en cada redeploy o reinicio.
+4. Configura Supabase si quieres conservar cuentas y repeticiones aunque el disco sea efímero (es el caso de Render Free). Si no usas Supabase, añade un **disco/volumen persistente** y móntalo en la ruta de `VIVET_DATA_DIR`; sin Supabase ni disco, las cuentas se borran en cada redeploy o reinicio.
+
+### Persistencia con Supabase (recomendada en Render Free)
+Render Free no conserva el sistema de archivos entre reinicios. La app puede respaldar en Supabase:
+
+- `users.json`, `session.key` y `map-backgrounds.json` en la tabla `vivet_files`.
+- Las repeticiones guardadas en el bucket privado `replays`.
+
+Define `SUPABASE_URL` y `SUPABASE_SERVICE_KEY` en el hosting. La service key da acceso completo al proyecto: guárdala como secreto y nunca la publiques ni la pongas en el cliente.
+
+Estructura mínima en el SQL Editor de Supabase:
+
+```sql
+create table if not exists public.vivet_files (
+  file_path text primary key,
+  content text not null,
+  updated_at timestamptz not null default now()
+);
+
+insert into storage.buckets (id, name, public)
+values ('replays', 'replays', false)
+on conflict (id) do nothing;
+```
+
+`file_path` debe ser clave primaria (o única) para que los guardados actualicen el archivo existente. El bucket debe ser privado; la app usa la service key y no necesita exponerlo. Si falta la tabla, el bucket o el permiso, la consola muestra el error concreto de Supabase y el guardado no se da por completado.
+
+Al arrancar, el servidor espera a que termine la restauración antes de abrir el puerto. Si falla, registra el error y no inicia para evitar sobrescribir datos remotos; Render reintentará el arranque. La caché de `VIVET_DATA_DIR` puede seguir siendo efímera: las cuentas y repeticiones se recuperan de Supabase.
 
 ### Opción B: Docker
 ```bash
@@ -97,7 +124,7 @@ Abre http://localhost:3000. El volumen `vivet-data` conserva las cuentas entre a
 - Usa **una sola instancia** de la app: el almacenamiento en JSON no se comparte entre varias instancias. Si más adelante necesitas escalar, migra las cuentas a una base de datos.
 - La app ya escucha en `0.0.0.0` y respeta `PORT`.
 - Cabeceras de seguridad (Helmet + CSP), `trust proxy`, límite de intentos en login/registro y validación de entradas están activados.
-- Los `.hbr2` se analizan normalmente en el navegador mediante el Web Worker y el resultado se guarda, si hay sesión, con `POST /api/matches/save-client-analysis` (cuerpo JSON de hasta 80 MB). El servidor conserva el análisis de `.hbr2` como respaldo en un proceso hijo aislado con un límite de heap de 410 MB y procesa los `.hbr` en ese mismo tipo de proceso. El servidor limita la subida de archivos a 8 MB y permite un solo análisis de respaldo (`.hbr2` o `.hbr`) a la vez; al terminar, el proceso hijo se cierra y libera su memoria. Los `.hbr` usan además el lector nativo con límites de longitud y tamaño de salida para proteger el servidor.
+- Los `.hbr2` se analizan normalmente en el navegador mediante el Web Worker y el resultado se guarda, si hay sesión, con `POST /api/matches/save-client-analysis` (cuerpo JSON de hasta 80 MB). El respaldo del servidor para `.hbr2` solo acepta archivos de hasta **1.5 MB**: si el navegador no puede procesar uno más grande, la API devuelve `413 hbr2_fallback_too_large` en lugar de arriesgar la memoria de Render Free. Los `.hbr` mantienen el límite de subida de 8 MB y se procesan con su lector nativo en un proceso hijo aislado con un límite de heap de 410 MB. El servidor permite un solo análisis de respaldo (`.hbr2` o `.hbr`) a la vez; al terminar, el proceso hijo se cierra y libera su memoria.
 - No se recomienda un hosting serverless (Vercel/Netlify Functions) por el tamaño de subida y la duración del análisis.
 - El servidor se cierra de forma ordenada con `SIGINT`/`SIGTERM`.
 

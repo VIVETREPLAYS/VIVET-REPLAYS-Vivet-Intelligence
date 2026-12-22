@@ -101,8 +101,11 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
 
   let saveChain = Promise.resolve();
   function persistUsers() {
-    const snapshot = JSON.stringify({ users }, null, 2);
     const write = saveChain.then(async () => {
+      // La instantánea se toma al ejecutar el turno de la cola, no al pedirlo:
+      // así un guardado en espera nunca pisa con datos obsoletos una
+      // modificación (o un rollback) posterior.
+      const snapshot = JSON.stringify({ users }, null, 2);
       const temp = `${usersFile}.${process.pid}.tmp`;
       await fs.writeFile(temp, snapshot, { mode: 0o600 });
       await fs.rename(temp, usersFile); await syncFileToSupabase(dataDir, usersFile);
@@ -223,6 +226,19 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     };
   }
 
+  // Lee una repetición guardada. En Render el disco es efímero: si el archivo
+  // no está en local, se recupera de Supabase Storage antes de darlo por perdido.
+  async function readStoredReplay(file) {
+    try {
+      return JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const recovered = await downloadMatchIfMissing(dataDir, file);
+      if (!recovered) throw error;
+      return JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+    }
+  }
+
   // Guarda en la cuenta el resumen y una copia comprimida del análisis para poder revivirlo.
   async function recordMatch(req, summary, replayPayload) {
     const user = currentUser(req);
@@ -230,6 +246,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     const userKey = user.username.toLowerCase();
     const id = crypto.randomUUID();
     let hasReplay = false;
+    let replayFilePath = null;
 
     if (replayPayload && typeof replayPayload === 'object' && replayPayload.report && replayPayload.viewer) {
       try {
@@ -273,7 +290,9 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
           const directory = matchDirectory(userKey);
           await fs.mkdir(directory, { recursive: true });
           const compressed = await gzip(Buffer.from(serialized, 'utf8'), { level: 6 });
-          const fPath = path.join(directory, `${id}.json.gz`); await fs.writeFile(fPath, compressed, { mode: 0o600 }); await syncFileToSupabase(dataDir, fPath);
+          replayFilePath = path.join(directory, `${id}.json.gz`);
+          await fs.writeFile(replayFilePath, compressed, { mode: 0o600 });
+          await syncFileToSupabase(dataDir, replayFilePath);
           hasReplay = true;
           if (mapBackgrounds.rememberViewer(viewer)) {
             try {
@@ -286,6 +305,17 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
           console.warn(`[VIVET Auth] El partido ${id} supera el tamaño máximo incluso reduciendo el vídeo; solo se guarda el resumen.`);
         }
       } catch (error) {
+        if (replayFilePath) {
+          try {
+            await fs.unlink(replayFilePath);
+          } catch (cleanupError) {
+            if (cleanupError.code !== 'ENOENT') console.warn('[VIVET Auth] No se pudo limpiar la repetición no guardada:', cleanupError.message);
+          }
+        }
+        if (error?.supabaseLogged) {
+          console.error('[VIVET Auth] No se pudo subir la repetición del partido a Supabase:', error.message);
+          throw error;
+        }
         console.error('[VIVET Auth] No se pudo guardar la repetición del partido:', error.message);
       }
     }
@@ -319,11 +349,16 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       await persistUsers();
     } catch (error) {
       user.matches = user.matches.filter(match => match?.id !== id);
-      if (hasReplay) {
+      if (hasReplay && replayFilePath) {
         try {
-          await fs.unlink(path.join(matchDirectory(userKey), `${id}.json.gz`));
+          await fs.unlink(replayFilePath);
         } catch (cleanupError) {
           if (cleanupError.code !== 'ENOENT') console.warn('[VIVET Auth] No se pudo limpiar la repetición no guardada:', cleanupError.message);
+        }
+        try {
+          await deleteFileFromSupabase(dataDir, replayFilePath);
+        } catch (cleanupError) {
+          console.warn('[VIVET Auth] No se pudo limpiar la repetición no guardada en Supabase:', cleanupError.message);
         }
       }
       throw error;
@@ -332,10 +367,16 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     // Al superar el límite se borran también las repeticiones más antiguas.
     await Promise.all(removed.map(async old => {
       if (!old?.hasReplay) return;
+      const oldPath = path.join(matchDirectory(userKey), `${old.id}.json.gz`);
       try {
-        await fs.unlink(path.join(matchDirectory(userKey), `${old.id}.json.gz`));
+        await fs.unlink(oldPath);
       } catch (error) {
         if (error.code !== 'ENOENT') console.warn('[VIVET Auth] No se pudo borrar un replay antiguo:', error.message);
+      }
+      try {
+        await deleteFileFromSupabase(dataDir, oldPath);
+      } catch (error) {
+        console.warn('[VIVET Auth] No se pudo borrar un replay antiguo en Supabase:', error.message);
       }
     }));
     return true;
@@ -380,7 +421,12 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
         matches: [],
         createdAt: new Date().toISOString()
       };
-      await persistUsers();
+      try {
+        await persistUsers();
+      } catch (error) {
+        delete users[key];
+        throw error;
+      }
       setSessionCookie(res, username);
       return res.status(201).json({ ok: true, user: { username } });
     } catch (error) {
@@ -458,12 +504,18 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
         return res.status(500).json({ error: 'server_error', message: 'No se pudo guardar la eliminación. Inténtalo de nuevo.' });
       }
       if (removed?.hasReplay) {
+        const replayPath = path.join(matchDirectory(user.username.toLowerCase()), `${id}.json.gz`);
         try {
-          await fs.unlink(path.join(matchDirectory(user.username.toLowerCase()), `${id}.json.gz`));
+          await fs.unlink(replayPath);
         } catch (error) {
           if (error.code !== 'ENOENT') {
             console.warn('[VIVET Auth] El partido se eliminó, pero no se pudo borrar su archivo de repetición:', error.message);
           }
+        }
+        try {
+          await deleteFileFromSupabase(dataDir, replayPath);
+        } catch (error) {
+          console.warn('[VIVET Auth] El partido se eliminó, pero no se pudo borrar su repetición en Supabase:', error.message);
         }
       }
       return res.json({ ok: true });
@@ -493,10 +545,14 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       const file = path.join(matchDirectory(user.username.toLowerCase()), `${id}.json.gz`);
       let stored;
       try {
-        stored = JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+        stored = await readStoredReplay(file);
       } catch (error) {
         if (error.code === 'ENOENT') {
           return res.status(404).json({ error: 'replay_not_stored', message: 'No se encontró la repetición guardada. Vuelve a analizarla para poder verla de nuevo.' });
+        }
+        if (error?.supabaseLogged) {
+          console.error('[VIVET Auth] No se pudo recuperar la repetición guardada desde Supabase:', error.message);
+          return res.status(503).json({ error: 'replay_restore_failed', message: 'No se pudo recuperar la repetición guardada desde Supabase. Inténtalo de nuevo.' });
         }
         throw error;
       }
@@ -600,10 +656,14 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       const file = path.join(matchDirectory(found.userKey), `${found.entry.id}.json.gz`);
       let stored;
       try {
-        stored = JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+        stored = await readStoredReplay(file);
       } catch (error) {
         if (error.code === 'ENOENT') {
           return res.status(404).json({ error: 'replay_not_stored', message: 'No se encontró la repetición de este enlace.' });
+        }
+        if (error?.supabaseLogged) {
+          console.error('[VIVET Auth] No se pudo recuperar la repetición compartida desde Supabase:', error.message);
+          return res.status(503).json({ error: 'replay_restore_failed', message: 'No se pudo recuperar la repetición compartida desde Supabase. Inténtalo de nuevo.' });
         }
         throw error;
       }

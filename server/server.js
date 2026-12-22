@@ -1,5 +1,5 @@
 import fsSync from "node:fs";
-import { restoreFromSupabase, syncFileToSupabase, deleteFileFromSupabase } from "./supabaseSync.js";
+import { restoreFromSupabase } from "./supabaseSync.js";
 import express from 'express';
 import helmet from 'helmet';
 import multer from 'multer';
@@ -16,6 +16,9 @@ const publicDir = path.join(root, 'public');
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 const MAX_FILE = 8 * 1024 * 1024;
+// El respaldo .hbr2 corre en un proceso hijo y puede acercarse al límite de
+// memoria de Render Free. Los archivos grandes deben analizarse en el navegador.
+const MAX_HBR2_FALLBACK_FILE = Math.floor(1.5 * 1024 * 1024);
 const CLIENT_SAVE_PATH = '/api/matches/save-client-analysis';
 // El cliente ya compacta el visor; este límite protege al proceso principal.
 const MAX_CLIENT_SAVE_BYTES = 80 * 1024 * 1024;
@@ -115,23 +118,15 @@ function matchSummaryFromReport(report) {
 }
 
 const dataDir = process.env.VIVET_DATA_DIR ? path.resolve(process.env.VIVET_DATA_DIR) : path.join(root, 'data');
-await restoreFromSupabase(dataDir);
+// La restauración se espera antes de montar la autenticación y de abrir el
+// puerto: el servidor no atiende peticiones con una lista de cuentas incompleta.
+try {
+  await restoreFromSupabase(dataDir);
+} catch (error) {
+  console.error('[VIVET Replay Engine] No se pudo completar la restauración desde Supabase. El servidor no iniciará para evitar sobrescribir datos:', error.message);
+  process.exit(1);
+}
 fsSync.mkdirSync(dataDir, { recursive: true });
-fsSync.watch(dataDir, { recursive: true }, (_event, filename) => {
-  if (!filename || filename.endsWith(".tmp")) return;
-  const fullPath = path.join(dataDir, filename);
-  try {
-    // fs.watch también avisa de directorios (por ejemplo "matches"); nunca
-    // deben tratarse como un archivo que Supabase pueda leer.
-    if (fsSync.statSync(fullPath).isFile()) {
-      syncFileToSupabase(dataDir, fullPath);
-    }
-  } catch {
-    if (!fsSync.existsSync(fullPath)) {
-      deleteFileFromSupabase(dataDir, fullPath);
-    }
-  }
-});
 const accounts = await setupAuth(app, { dataDir });
 const clientSaveJson = express.json({ limit: MAX_CLIENT_SAVE_BYTES });
 
@@ -189,13 +184,19 @@ app.post('/api/replays/analyze', reserveAnalysisSlot, (req, res) => {
       if (error.code === 'LIMIT_FILE_SIZE') {
         return res.status(413).json({
           error: 'file_too_large',
-          message: 'El archivo supera el límite de 8 MB. Sube una repetición más corta.'
+          message: 'El archivo supera el límite permitido: 8 MB para .hbr y 1.5 MB para el respaldo .hbr2. Sube una repetición más corta.'
         });
       }
       return res.status(400).json({ error: 'upload_error', message: error.message });
     }
     try {
       if (!req.file) return res.status(400).json({ error: 'missing_file', message: 'Selecciona un archivo .hbr2 o .hbr.' });
+      if (/\.hbr2$/i.test(req.file.originalname) && req.file.size > MAX_HBR2_FALLBACK_FILE) {
+        return res.status(413).json({
+          error: 'hbr2_fallback_too_large',
+          message: 'El navegador no pudo analizar esta repetición .hbr2 y el servidor solo admite hasta 1.5 MB como respaldo. Actualiza el navegador o usa una repetición más corta.'
+        });
+      }
       const teamIdentity = readTeamIdentity(req.body);
       if (teamIdentity.invalidLogo) {
         return res.status(400).json({ error: 'invalid_team_logo', message: 'La imagen de equipo no es válida. Usa PNG, JPG o WebP de menos de 160 KB.' });
