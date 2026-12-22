@@ -279,9 +279,8 @@ fsSync.watch(dataDir, { recursive: true }, (_event, filename) => {
 const accounts = await setupAuth(app, { dataDir });
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'VIVET Replay Engine', engineInstalled: existsSync(engineEntry) }));
-let analyzeQueue = Promise.resolve();
 app.post('/api/replays/analyze', (req, res) => {
-  upload.single('file')(req, res, error => { analyzeQueue = analyzeQueue.then(async () => {
+  upload.single('file')(req, res, async error => {
     if (error) return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: 'upload_error', message: error.message });
     try {
       if (!req.file) return res.status(400).json({ error: 'missing_file', message: 'Selecciona un archivo .hbr2.' });
