@@ -1,3 +1,4 @@
+import { syncFileToSupabase, deleteFileFromSupabase } from "./supabaseSync.js";
 import crypto from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -94,7 +95,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     }
     if (!secret || secret.length < 32) {
       secret = crypto.randomBytes(32);
-      await fs.writeFile(secretFile, secret.toString('base64url'), { mode: 0o600 });
+      await fs.writeFile(secretFile, secret.toString('base64url'), { mode: 0o600 }); await syncFileToSupabase(dataDir, secretFile);
     }
   }
 
@@ -104,7 +105,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     const write = saveChain.then(async () => {
       const temp = `${usersFile}.${process.pid}.tmp`;
       await fs.writeFile(temp, snapshot, { mode: 0o600 });
-      await fs.rename(temp, usersFile);
+      await fs.rename(temp, usersFile); await syncFileToSupabase(dataDir, usersFile);
     });
     // La cadena sigue viva para los siguientes guardados, pero quien llama
     // recibe el error real: así nunca se anuncia un guardado que falló.
@@ -272,7 +273,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
           const directory = matchDirectory(userKey);
           await fs.mkdir(directory, { recursive: true });
           const compressed = await gzip(Buffer.from(serialized, 'utf8'), { level: 6 });
-          await fs.writeFile(path.join(directory, `${id}.json.gz`), compressed, { mode: 0o600 });
+          const fPath = path.join(directory, `${id}.json.gz`); await fs.writeFile(fPath, compressed, { mode: 0o600 }); await syncFileToSupabase(dataDir, fPath);
           hasReplay = true;
           if (mapBackgrounds.rememberViewer(viewer)) {
             try {

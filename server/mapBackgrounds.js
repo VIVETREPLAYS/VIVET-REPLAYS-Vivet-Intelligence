@@ -1,3 +1,4 @@
+import { syncFileToSupabase } from "./supabaseSync.js";
 import crypto from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -76,7 +77,7 @@ export class MapBackgrounds {
 
   async persist() {
     const data = Object.fromEntries([...this.map.entries()].sort(([a], [b]) => a.localeCompare(b)));
-    await fs.writeFile(this.file, JSON.stringify(data), { mode: 0o600 });
+    await fs.writeFile(this.file, JSON.stringify(data), { mode: 0o600 }); await syncFileToSupabase(this.dataDir, this.file);
   }
 
   rememberViewer(viewer) {
