@@ -17,10 +17,34 @@
   const muteButton = $('viewerMute');
   const audioHint = $('viewerAudioHint');
   const goalBanner = $('viewerGoal');
+  const leagueAlert = $('viewerLeagueAlert');
+  const leagueAlertIcon = $('viewerLeagueIcon');
+  const leagueAlertTitle = $('viewerLeagueTitle');
+  const leagueAlertText = $('viewerLeagueText');
+  const leagueAlertReset = $('viewerLeagueReset');
+  const leagueAlertKeep = $('viewerLeagueKeep');
+  const leagueAlertDismiss = $('viewerLeagueDismiss');
   const I18N = window.VIVET_I18N;
   const t = (key, vars) => I18N.t(key, vars);
   const modeButtons = Array.from(document.querySelectorAll('[data-view-mode]'));
   const camButtons = Array.from(document.querySelectorAll('[data-view-cam]'));
+  const visual = $('viewerVisual') || stage;
+  const coachToggle = $('viewerCoachToggle');
+  const coachToolbar = $('coachToolbar');
+  const coachCanvas = $('coachCanvas');
+  const coachCtx = coachCanvas?.getContext('2d') || null;
+  const coachToolButtons = Array.from(document.querySelectorAll('[data-coach-tool]'));
+  const coachColorButtons = Array.from(document.querySelectorAll('[data-coach-color]'));
+  const coachWidthInput = $('coachWidth');
+  const coachClearButton = $('coachClear');
+  const COACH_COLORS = ['#ff5a4f', '#56a8ff', '#f4cc4d', '#ffffff'];
+  let coachEnabled = false;
+  let coachTool = 'pen';
+  let coachColor = COACH_COLORS[0];
+  let coachWidth = 4;
+  let coachStrokes = [];
+  let coachDraft = null;
+  let coachPointer = null;
   const CAM_ZOOMS = [1, 1.45, 1.9];
   let camPreference = readNumberPref('vivet:viewer-cam', 1, 1, CAM_ZOOMS.length);
   let camLevel = camPreference;
@@ -51,6 +75,9 @@
   let background = null;
   let backgroundKey = '';
   let metrics = null;
+  let leagueAlertSignature = '';
+  let leagueAlertKey = '';
+  let leagueAlertDismissedKey = '';
 
   let muted = readMuted();
   let audio = null;
@@ -592,12 +619,12 @@
     scene = buildScene(stadium);
     sceneKey = key;
     backgroundKey = '';
-    if (stage) stage.style.aspectRatio = `${scene.sceneW} / ${scene.sceneH}`;
+    if (visual) visual.style.aspectRatio = `${scene.sceneW} / ${scene.sceneH}`;
   }
 
   function resizeCanvas() {
-    if (!stage) return false;
-    const rect = stage.getBoundingClientRect();
+    if (!visual) return false;
+    const rect = visual.getBoundingClientRect();
     const cssW = Math.round(rect.width);
     const cssH = Math.round(rect.height);
     if (cssW < 2 || cssH < 2) return false;
@@ -1497,7 +1524,335 @@
     if (redraw && data) draw();
   }
 
+  // ------------------------------------------------------------- MODO DT
+  // Los trazos se guardan en coordenadas normalizadas (0..1) para que la
+  // pizarra sobreviva a cambios de tamaño y de cámara sin tocar el replay.
+  function coachPoint(event) {
+    const rect = coachCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)))
+    };
+  }
+
+  function coachCircleRadius(from, to) {
+    const rect = coachCanvas.getBoundingClientRect();
+    return Math.hypot((to.x - from.x) * rect.width, (to.y - from.y) * rect.height) / Math.max(1, rect.width);
+  }
+
+  function resizeCoachCanvas() {
+    if (!coachCanvas || !coachCtx) return null;
+    const rect = coachCanvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return null;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const pxW = Math.max(1, Math.round(rect.width * ratio));
+    const pxH = Math.max(1, Math.round(rect.height * ratio));
+    if (coachCanvas.width !== pxW || coachCanvas.height !== pxH) {
+      coachCanvas.width = pxW;
+      coachCanvas.height = pxH;
+    }
+    return { width: rect.width, height: rect.height, ratio };
+  }
+
+  function paintCoachStroke(g, stroke, width, height) {
+    g.strokeStyle = stroke.color;
+    g.fillStyle = stroke.color;
+    g.lineWidth = stroke.width;
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    if (stroke.type === 'pen') {
+      const points = stroke.points || [];
+      if (!points.length) return;
+      g.beginPath();
+      g.moveTo(points[0].x * width, points[0].y * height);
+      if (points.length === 1) {
+        g.lineTo(points[0].x * width + 0.01, points[0].y * height + 0.01);
+      } else {
+        for (let i = 1; i < points.length; i += 1) {
+          g.lineTo(points[i].x * width, points[i].y * height);
+        }
+      }
+      g.stroke();
+      return;
+    }
+    if (stroke.type === 'arrow') {
+      const ax = stroke.from.x * width;
+      const ay = stroke.from.y * height;
+      const bx = stroke.to.x * width;
+      const by = stroke.to.y * height;
+      const angle = Math.atan2(by - ay, bx - ax);
+      const head = Math.max(10, stroke.width * 3.4);
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.lineTo(bx, by);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(bx, by);
+      g.lineTo(bx - Math.cos(angle - 0.5) * head, by - Math.sin(angle - 0.5) * head);
+      g.lineTo(bx - Math.cos(angle + 0.5) * head, by - Math.sin(angle + 0.5) * head);
+      g.closePath();
+      g.fill();
+      return;
+    }
+    if (stroke.type === 'circle') {
+      g.beginPath();
+      g.arc(stroke.center.x * width, stroke.center.y * height, stroke.radius * width, 0, TAU);
+      g.stroke();
+    }
+  }
+
+  function redrawCoach() {
+    if (!coachCtx || !coachEnabled) return;
+    const m = resizeCoachCanvas();
+    if (!m) return;
+    coachCtx.setTransform(1, 0, 0, 1, 0, 0);
+    coachCtx.clearRect(0, 0, coachCanvas.width, coachCanvas.height);
+    coachCtx.setTransform(m.ratio, 0, 0, m.ratio, 0, 0);
+    for (const stroke of coachStrokes) paintCoachStroke(coachCtx, stroke, m.width, m.height);
+    if (coachDraft) paintCoachStroke(coachCtx, coachDraft, m.width, m.height);
+  }
+
+  function distanceToSegment(p, a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length)) : 0;
+    return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+  }
+
+  function coachStrokeHit(stroke, point, width, height) {
+    const p = { x: point.x * width, y: point.y * height };
+    const scale = Math.max(1, width / 900);
+    const tolerance = 10 * scale + stroke.width * 0.8;
+    if (stroke.type === 'pen') {
+      const points = stroke.points || [];
+      for (let i = 1; i < points.length; i += 1) {
+        const a = { x: points[i - 1].x * width, y: points[i - 1].y * height };
+        const b = { x: points[i].x * width, y: points[i].y * height };
+        if (distanceToSegment(p, a, b) <= tolerance) return true;
+      }
+      if (points.length === 1) {
+        return Math.hypot(p.x - points[0].x * width, p.y - points[0].y * height) <= tolerance;
+      }
+      return false;
+    }
+    if (stroke.type === 'arrow') {
+      const a = { x: stroke.from.x * width, y: stroke.from.y * height };
+      const b = { x: stroke.to.x * width, y: stroke.to.y * height };
+      return distanceToSegment(p, a, b) <= tolerance;
+    }
+    if (stroke.type === 'circle') {
+      const center = { x: stroke.center.x * width, y: stroke.center.y * height };
+      return Math.abs(Math.hypot(p.x - center.x, p.y - center.y) - stroke.radius * width) <= tolerance;
+    }
+    return false;
+  }
+
+  function eraseCoachAt(point) {
+    const m = resizeCoachCanvas();
+    if (!m) return false;
+    for (let i = coachStrokes.length - 1; i >= 0; i -= 1) {
+      if (coachStrokeHit(coachStrokes[i], point, m.width, m.height)) {
+        coachStrokes.splice(i, 1);
+        redrawCoach();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function syncCoachUi() {
+    viewer.classList.toggle('is-coach', coachEnabled);
+    if (coachToggle) {
+      coachToggle.classList.toggle('active', coachEnabled);
+      coachToggle.setAttribute('aria-pressed', String(coachEnabled));
+    }
+    if (coachToolbar) coachToolbar.hidden = !coachEnabled;
+    if (coachCanvas) {
+      coachCanvas.hidden = !coachEnabled;
+      coachCanvas.dataset.tool = coachTool;
+    }
+    for (const button of coachToolButtons) {
+      const active = button.dataset.coachTool === coachTool;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    for (const button of coachColorButtons) {
+      const active = button.dataset.coachColor === coachColor;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    if (coachWidthInput) coachWidthInput.value = String(coachWidth);
+    redrawCoach();
+  }
+
+  function setCoachEnabled(value) {
+    const next = Boolean(value);
+    if (next === coachEnabled) {
+      syncCoachUi();
+      return;
+    }
+    coachEnabled = next;
+    if (coachEnabled) {
+      if (playing) setPlaying(false);
+      coachDraft = null;
+      coachPointer = null;
+    }
+    syncCoachUi();
+  }
+
+  function clearCoachStrokes() {
+    coachStrokes = [];
+    coachDraft = null;
+    coachPointer = null;
+    redrawCoach();
+  }
+
+  function setCoachTool(tool) {
+    coachTool = ['pen', 'arrow', 'circle', 'eraser'].includes(tool) ? tool : 'pen';
+    coachDraft = null;
+    coachPointer = null;
+    syncCoachUi();
+  }
+
+  function setCoachColor(color) {
+    coachColor = COACH_COLORS.includes(color) ? color : COACH_COLORS[0];
+    syncCoachUi();
+  }
+
+  function leagueAlertAtTick(tick) {
+    if (!report?.league?.enabled || report.leagueReset) return null;
+    const allEvents = Array.isArray(report.league.events) ? report.league.events : [];
+    // Los eventos de partidos anteriores de la repetición se listan en el panel,
+    // pero el visor solo avisa de los del partido analizado (o del que lo abre).
+    const events = allEvents.filter(event => event.selected !== false || event.startsMatch);
+    if (!events.length) return null;
+    const swap = [...events].reverse().find(event => event.type === 'swap' && event.tick <= tick);
+    if (swap) {
+      const recent = tick - swap.tick <= 900;
+      const resetMatchesSwap = report.league.reset?.type !== 'rr'
+        && report.league.reset?.tick === swap.tick;
+      if (recent || resetMatchesSwap) {
+        const key = `${swap.type}:${swap.tick}:${swap.time || ''}`;
+        if (leagueAlertDismissedKey !== key) {
+          return {
+            kind: 'swap',
+            event: swap,
+            key,
+            canReset: Boolean(report.league.reset?.report) && resetMatchesSwap
+          };
+        }
+      }
+    }
+    // Un cambio manual de un solo jugador se sigue avisando, pero no reinicia
+    // estadísticas: solo el !swap o el intercambio masivo lo hacen.
+    const manualChange = [...events].reverse().find(event => (
+      event.type === 'change' && event.tick <= tick && tick - event.tick <= 450
+    ));
+    if (manualChange) {
+      const key = `change:${manualChange.tick}:${manualChange.time || ''}`;
+      if (leagueAlertDismissedKey !== key) {
+        return { kind: 'change', event: manualChange, key, canReset: false };
+      }
+    }
+    const boundary = [...events].reverse().find(event => (
+      (event.type === 'rr' || event.type === 'stop')
+      && event.tick <= tick
+      && tick - event.tick <= (event.startsMatch ? 900 : 600)
+    ));
+    if (boundary) {
+      const key = `${boundary.type}:${boundary.tick}:${boundary.time || ''}`;
+      if (leagueAlertDismissedKey !== key) {
+        const canReset = boundary.type === 'rr'
+          && report.league.reset?.type === 'rr'
+          && report.league.reset?.tick === boundary.tick;
+        return {
+          kind: boundary.type,
+          event: boundary,
+          key,
+          canReset
+        };
+      }
+    }
+    const pause = [...events].reverse().find(event => (
+      event.type === 'pause' && event.tick <= tick && tick - event.tick <= 450
+    ));
+    if (pause) {
+      const key = `pause:${pause.tick}:${pause.time || ''}`;
+      if (leagueAlertDismissedKey !== key) {
+        return { kind: 'pause', event: pause, key, canReset: false };
+      }
+    }
+    return null;
+  }
+
+  function hideLeagueAlert() {
+    if (!leagueAlert) return;
+    leagueAlert.classList.add('hidden');
+    leagueAlertKey = '';
+    leagueAlertSignature = '';
+  }
+
+  function syncLeagueAlert(tick) {
+    if (!leagueAlert) return;
+    const alert = leagueAlertAtTick(tick);
+    if (!alert) {
+      if (leagueAlertKey) hideLeagueAlert();
+      return;
+    }
+    const signature = `${alert.kind}:${alert.key}:${alert.canReset ? 'decision' : 'info'}:${I18N.language || ''}`;
+    if (signature === leagueAlertSignature) return;
+    leagueAlertSignature = signature;
+    leagueAlertKey = alert.key;
+    const alertStyle = {
+      rr: ['↻', 'league.rr', alert.canReset ? 'league.rrPromptViewer' : 'league.rrDetail'],
+      stop: ['🛑', 'league.stopTitle', 'league.stopViewer'],
+      pause: ['⏸', 'league.pauseTitle', 'league.pauseViewer'],
+      change: ['↔', 'league.changeShort', 'league.changeViewer'],
+      swap: ['⇄', 'league.swapShort', 'league.swapViewer']
+    }[alert.kind] || ['↻', 'league.rr', 'league.rrDetail'];
+    leagueAlert.classList.remove('hidden', 'is-rr', 'is-swap', 'is-stop', 'is-pause', 'is-change');
+    leagueAlert.classList.add(`is-${alert.kind}`);
+    if (leagueAlertIcon) leagueAlertIcon.textContent = alertStyle[0];
+    if (leagueAlertTitle) leagueAlertTitle.textContent = t(alertStyle[1]);
+    if (leagueAlertText) leagueAlertText.textContent = t(alertStyle[2]);
+    if (leagueAlertReset) {
+      leagueAlertReset.classList.toggle('hidden', !alert.canReset);
+      leagueAlertReset.textContent = t(alert.kind === 'rr' ? 'league.rrYesViewer' : 'league.swapYesViewer');
+    }
+    if (leagueAlertKeep) {
+      leagueAlertKeep.classList.toggle('hidden', !alert.canReset);
+      leagueAlertKeep.textContent = t(alert.kind === 'rr' ? 'league.rrNoViewer' : 'league.swapNoViewer');
+    }
+    if (leagueAlertDismiss) {
+      leagueAlertDismiss.classList.toggle('hidden', alert.canReset);
+      leagueAlertDismiss.setAttribute('aria-label', t('league.dismiss'));
+    }
+  }
+
+  if (leagueAlertReset) {
+    leagueAlertReset.addEventListener('click', () => {
+      if (typeof window.applyLeagueResetView !== 'function' || !window.applyLeagueResetView()) {
+        leagueAlertDismissedKey = leagueAlertKey;
+        syncLeagueAlert(frameTick(Math.floor(pos)));
+      }
+    });
+  }
+  if (leagueAlertKeep) {
+    leagueAlertKeep.addEventListener('click', () => {
+      leagueAlertDismissedKey = leagueAlertKey;
+      hideLeagueAlert();
+    });
+  }
+  if (leagueAlertDismiss) {
+    leagueAlertDismiss.addEventListener('click', () => {
+      leagueAlertDismissedKey = leagueAlertKey;
+      hideLeagueAlert();
+    });
+  }
+
   function syncHud(tick) {
+    syncLeagueAlert(tick);
     const score = scoreAtTick(tick);
     const seconds = Math.max(0, tick / 60);
     const signature = `${score.red}:${score.blue}:${Math.floor(seconds)}`;
@@ -1731,6 +2086,84 @@
     button.addEventListener('click', () => setViewMode(button.dataset.viewMode));
   }
 
+  if (coachToggle) coachToggle.addEventListener('click', () => setCoachEnabled(!coachEnabled));
+  for (const button of coachToolButtons) {
+    button.addEventListener('click', () => setCoachTool(button.dataset.coachTool));
+  }
+  for (const button of coachColorButtons) {
+    button.addEventListener('click', () => setCoachColor(button.dataset.coachColor));
+  }
+  if (coachWidthInput) {
+    coachWidthInput.addEventListener('input', () => {
+      coachWidth = Math.max(1, Math.min(16, Number(coachWidthInput.value) || 4));
+    });
+  }
+  if (coachClearButton) {
+    coachClearButton.addEventListener('click', () => { clearCoachStrokes(); });
+  }
+
+  if (coachCanvas && coachCtx) {
+    coachCanvas.addEventListener('pointerdown', event => {
+      if (!coachEnabled) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      event.preventDefault();
+      const point = coachPoint(event);
+      if (coachTool === 'eraser') {
+        eraseCoachAt(point);
+        return;
+      }
+      coachPointer = event.pointerId;
+      if (coachTool === 'pen') {
+        coachDraft = { type: 'pen', color: coachColor, width: coachWidth, points: [point] };
+      } else if (coachTool === 'arrow') {
+        coachDraft = { type: 'arrow', color: coachColor, width: coachWidth, from: point, to: point };
+      } else {
+        coachDraft = { type: 'circle', color: coachColor, width: coachWidth, center: point, radius: 0 };
+      }
+      try { coachCanvas.setPointerCapture(event.pointerId); } catch { /* sin captura */ }
+      redrawCoach();
+    });
+
+    coachCanvas.addEventListener('pointermove', event => {
+      if (!coachEnabled || coachPointer !== event.pointerId || !coachDraft) return;
+      event.preventDefault();
+      const point = coachPoint(event);
+      if (coachDraft.type === 'pen') {
+        const last = coachDraft.points[coachDraft.points.length - 1];
+        if (!last || Math.hypot(point.x - last.x, point.y - last.y) > 0.0015) {
+          coachDraft.points.push(point);
+        }
+      } else if (coachDraft.type === 'arrow') {
+        coachDraft.to = point;
+      } else {
+        coachDraft.radius = coachCircleRadius(coachDraft.center, point);
+      }
+      redrawCoach();
+    });
+
+    const finishCoachStroke = event => {
+      if (coachPointer !== event.pointerId) return;
+      const draft = coachDraft;
+      coachPointer = null;
+      coachDraft = null;
+      if (event.type === 'pointerup' && draft) {
+        if (draft.type === 'pen') {
+          if (draft.points.length) coachStrokes.push(draft);
+        } else if (draft.type === 'arrow') {
+          const rect = coachCanvas.getBoundingClientRect();
+          const length = Math.hypot((draft.to.x - draft.from.x) * rect.width, (draft.to.y - draft.from.y) * rect.height);
+          if (length > 4) coachStrokes.push(draft);
+        } else if (draft.type === 'circle') {
+          if (draft.radius * Math.max(1, coachCanvas.getBoundingClientRect().width) > 4) coachStrokes.push(draft);
+        }
+      }
+      try { coachCanvas.releasePointerCapture(event.pointerId); } catch { /* sin captura */ }
+      redrawCoach();
+    };
+    coachCanvas.addEventListener('pointerup', finishCoachStroke);
+    coachCanvas.addEventListener('pointercancel', finishCoachStroke);
+  }
+
   for (const button of chatFilterButtons) {
     button.addEventListener('click', () => {
       const next = button.dataset.chatFilter === 'players' ? 'players' : 'all';
@@ -1802,11 +2235,17 @@
     }
   });
 
-  if (typeof ResizeObserver !== 'undefined' && stage) {
-    const observer = new ResizeObserver(() => { if (data) draw(); });
-    observer.observe(stage);
+  if (typeof ResizeObserver !== 'undefined' && visual) {
+    const observer = new ResizeObserver(() => {
+      if (data) draw();
+      if (coachEnabled) redrawCoach();
+    });
+    observer.observe(visual);
   } else {
-    window.addEventListener('resize', () => { if (data) draw(); });
+    window.addEventListener('resize', () => {
+      if (data) draw();
+      if (coachEnabled) redrawCoach();
+    });
   }
 
   document.addEventListener('vivet:language', () => {
@@ -1817,17 +2256,44 @@
     renderGoalMarkers();
     lastChatSignature = '';
     updateChat(frameTick(Math.floor(pos)));
+    leagueAlertSignature = '';
+    syncLeagueAlert(frameTick(Math.floor(pos)));
   });
+
+  function seekViewerToTick(tick) {
+    if (!data?.frames?.length) return false;
+    const target = Math.max(0, Number(tick) || 0);
+    let low = 0;
+    let high = data.frames.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (frameTick(middle) < target) low = middle + 1;
+      else high = middle;
+    }
+    pos = low;
+    if (seekInput) seekInput.value = String(low);
+    resetPlaybackCursor(low);
+    draw();
+    updateChat(frameTick(low));
+    return true;
+  }
 
   // ------------------------------------------------------------------- API
   window.unlockViewerAudio = unlockViewerAudio;
+  window.seekViewerToTick = seekViewerToTick;
 
   window.loadViewer = (nextViewer, nextReport = null) => {
     hideGoal();
+    clearCoachStrokes();
     if (!nextViewer?.frames?.length) {
+      setCoachEnabled(false);
       setPlaying(false);
       data = null;
       report = null;
+      leagueAlertSignature = '';
+      leagueAlertKey = '';
+      leagueAlertDismissedKey = '';
+      hideLeagueAlert();
       timeline = [];
       goalPairs = [];
       if (goalTrack) goalTrack.replaceChildren();
@@ -1843,6 +2309,10 @@
 
     data = nextViewer;
     report = nextReport || null;
+    leagueAlertSignature = '';
+    leagueAlertKey = '';
+    leagueAlertDismissedKey = '';
+    hideLeagueAlert();
     viewer.classList.remove('hidden');
     const firstStadium = data.stadiums?.[data.frames[0]?.s];
     if (firstStadium) ensureScene(firstStadium);
@@ -1876,6 +2346,7 @@
   };
 
   syncModeUi();
+  syncCoachUi();
   syncHudIdentity();
   updatePlayButton();
   updateAudioUi();

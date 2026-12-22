@@ -116,7 +116,9 @@ function analyze(bytes, options) {
     collectPlayerPos = false !== options.collectPlayerPos,
     collectors = options.collectors || [],
     onProgress = options.onProgress,
-    progressEvery = options.progressEvery || 6000;
+    progressEvery = options.progressEvery || 6000,
+    captureAtTick = null != options.captureAtTick ? Number(options.captureAtTick) : null,
+    capturedAtTick = null;
   kc.fj();
   var data = new Uint8Array(bytes); // Jb czyta data.buffer od początku, więc kopia albo widok całego bufora
   if (!isReplayFile(data)) throw notAReplay(); // przed limitem długości: nagłówek innego pliku to śmieci
@@ -184,6 +186,15 @@ function analyze(bytes, options) {
       for (var cur = match[match.length - 1]; cur.goals.length > seenGoals;) goalTimes.push({ match: match.length - 1, goal: seenGoals, replayTick: rep.Y, gameTicks: cur.gameTicks, time: parseTime(cur.gameTicks) }), seenGoals++
     }
     while (rep.Y < target) {
+      // Opcional: congela las estadísticas justo antes del tick indicado. El
+      // servidor lo usa para el lag test de liga (descartar los 30 s iniciales).
+      if (null != captureAtTick && null === capturedAtTick && rep.Y >= captureAtTick) {
+        capturedAtTick = rep.Y;
+        result.cutoffSnapshot = {
+          tick: rep.Y,
+          matches: JSON.parse(JSON.stringify(stats.match))
+        };
+      }
       for (; null != rep.gg && rep.hg == rep.Y;) {
         var e = rep.gg;
         e.apply(rep.T);

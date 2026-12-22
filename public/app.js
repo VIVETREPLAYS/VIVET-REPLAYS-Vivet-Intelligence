@@ -11,6 +11,7 @@ const dropzoneCopy = $('dropzoneCopy');
 const fileCard = $('fileCard');
 const fileCardName = $('fileCardName');
 const fileCardMeta = $('fileCardMeta');
+const fileBadge = $('fileBadge');
 const clearFileBtn = $('clearFile');
 const actionCopy = $('actionCopy');
 const savedReplayBar = $('savedReplayBar');
@@ -22,8 +23,13 @@ const blueTeamNameInput = $('blueTeamName');
 const teamLogos = { red: '', blue: '' };
 const logoBusy = { red: false, blue: false };
 const logoJobs = { red: 0, blue: 0 };
+const modeOptions = Array.from(document.querySelectorAll('.mode-option'));
+const modeNote = $('modeNote');
 let selectedFile = null;
 let lastReport = null;
+let lastViewer = null;
+let leagueMode = false;
+let lagTestResolver = null;
 let progressTimer = null;
 const API = '/api/replays/analyze';
 const MAX_LOGO_INPUT = 12 * 1024 * 1024;
@@ -89,9 +95,19 @@ if (topbarElement) {
 }
 
 function setLoadingProgress(value) {
-  const n = Math.max(0, Math.min(96, value));
+  const n = Math.max(0, Math.min(100, value));
   $('loadingProgress').style.width = `${n}%`;
   $('loadingPercent').textContent = `${String(Math.round(n)).padStart(2, '0')}%`;
+  const stage = $('loadingStage');
+  if (stage) {
+    const key = n >= 100 ? 'loading.stageReady'
+      : n >= 78 ? 'loading.stagePrepare'
+        : n >= 50 ? 'loading.stageStats'
+          : n >= 24 ? 'loading.stageSimulate'
+            : 'loading.stageRead';
+    stage.textContent = t(key);
+    if (loadingScreen) loadingScreen.dataset.stage = String(n);
+  }
 }
 
 function showError(message) {
@@ -116,6 +132,29 @@ function updateReviewAvailability() {
   reviewBtn.disabled = !selectedFile || logoBusy.red || logoBusy.blue;
 }
 
+function setLeagueMode(next) {
+  leagueMode = next === true || next === '1' || next === 1;
+  modeOptions.forEach(option => {
+    const active = (option.dataset.leagueMode === '1') === leagueMode;
+    option.classList.toggle('active', active);
+    option.setAttribute('aria-checked', active ? 'true' : 'false');
+    option.tabIndex = active ? 0 : -1;
+  });
+  if (modeNote) modeNote.textContent = t('mode.note');
+}
+
+modeOptions.forEach((option, index) => {
+  option.addEventListener('click', () => setLeagueMode(option.dataset.leagueMode === '1'));
+  option.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+    const target = modeOptions[(index + direction + modeOptions.length) % modeOptions.length];
+    setLeagueMode(target.dataset.leagueMode === '1');
+    target.focus();
+  });
+});
+
 function refreshTeamCustomizer() {
   if (!teamCustomizer) return;
   const visible = Boolean(selectedFile);
@@ -131,6 +170,7 @@ function refreshFileUI() {
     if (fileCard) {
       fileCardName.textContent = selectedFile.name;
       fileCardMeta.textContent = t('drop.readyMeta', { size: formatSize(selectedFile.size) });
+      if (fileBadge) fileBadge.textContent = selectedFile.name.toLowerCase().endsWith('.hbr') ? 'HBR' : 'HBR2';
       fileCard.classList.remove('hidden');
     }
     if (actionCopy) actionCopy.textContent = t('panel.copy.ready');
@@ -305,7 +345,7 @@ async function chooseTeamLogo(side, file) {
 function validateFile(file) {
   showError('');
   if (!file) return;
-  if (!file.name.toLowerCase().endsWith('.hbr2')) {
+  if (!/\.(hbr2|hbr)$/i.test(file.name)) {
     setSelectedFile(null);
     showError(t('error.fileType'));
     return;
@@ -361,18 +401,656 @@ function applyScoreboardIdentity(match) {
   setImageSource($('blueScoreLogo'), I18N.teamLogo('blue', match), blueName);
 }
 
+let leagueFullReport = null;
+let dismissedSwapKey = null;
+let heatmapSelectedName = null;
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function svgNode(tag, attrs = {}) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, String(value));
+  return element;
+}
+
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  const first = parts[0][0] || '';
+  const last = parts.length > 1 ? parts[parts.length - 1][0] : '';
+  return `${first}${last}`.toUpperCase().slice(0, 2) || '?';
+}
+
+function resolveField(data) {
+  const declared = data.field;
+  if (declared?.halfWidth > 0 && declared?.halfHeight > 0) {
+    return {
+      halfWidth: Number(declared.halfWidth),
+      halfHeight: Number(declared.halfHeight),
+      paintedHalfWidth: Number(declared.paintedHalfWidth) || Number(declared.halfWidth),
+      paintedHalfHeight: Number(declared.paintedHalfHeight) || Number(declared.halfHeight),
+      name: declared.name || ''
+    };
+  }
+  let maxX = 0;
+  let maxY = 0;
+  for (const frame of data.replayFrames || []) {
+    for (const player of frame.players || []) {
+      if (Number.isFinite(player.x)) maxX = Math.max(maxX, Math.abs(player.x));
+      if (Number.isFinite(player.y)) maxY = Math.max(maxY, Math.abs(player.y));
+    }
+  }
+  return {
+    halfWidth: Math.max(650, maxX * 1.04 || 800),
+    halfHeight: Math.max(290, maxY * 1.04 || 350),
+    paintedHalfWidth: Math.max(650, maxX * 1.04 || 800),
+    paintedHalfHeight: Math.max(290, maxY * 1.04 || 350),
+    name: ''
+  };
+}
+
+function teamLogoMarkup(side, source, name) {
+  const logo = I18N.teamLogo(side, source);
+  if (logo) {
+    const image = node('img', 'roster-crest-image');
+    image.src = logo;
+    image.alt = name;
+    return image;
+  }
+  return node('span', 'roster-crest-initials', initials(name));
+}
+
+function renderRosters(data) {
+  const host = $('teamRosters');
+  if (!host) return;
+  host.replaceChildren();
+  const players = Array.isArray(data.players) ? data.players.filter(player => player.nick) : [];
+  if (!players.length) {
+    host.append(node('p', 'insight-empty', t('roster.empty')));
+    return;
+  }
+  const mvpName = data.mvp?.name || '';
+  for (const team of ['Red', 'Blue']) {
+    const side = team === 'Blue' ? 'blue' : 'red';
+    const teamName = I18N.teamNameForGroup(team, data);
+    const teamPlayers = players
+      .filter(player => player.team === team || (team === 'Red' && player.team !== 'Blue'))
+      .sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0));
+    const section = node('section', `roster-team is-${side}`);
+    const halo = node('span', 'roster-team-halo');
+    halo.setAttribute('aria-hidden', 'true');
+    const head = node('header', 'roster-team-head');
+    const crest = node('span', 'roster-crest');
+    crest.append(teamLogoMarkup(side, data, teamName));
+    const identity = node('div', 'roster-team-identity');
+    identity.append(
+      node('small', 'roster-team-kicker', t('roster.team', { team: I18N.teamShort(side).toUpperCase() })),
+      node('h4', 'roster-team-name', teamName),
+      node('span', 'roster-team-count', t('roster.players', { count: teamPlayers.length }))
+    );
+    const shine = node('span', 'roster-team-shine');
+    shine.setAttribute('aria-hidden', 'true');
+    const grid = teamPlayers.length ? node('div', 'roster-grid') : null;
+    if (grid) {
+      grid.id = `rosterGrid-${side}`;
+      const toggle = node('button', 'roster-team-toggle');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-expanded', 'true');
+      toggle.setAttribute('aria-controls', grid.id);
+      const toggleText = node('span', 'roster-team-toggle-text', t('roster.teamHide'));
+      const chevron = node('span', 'roster-team-chevron', '⌃');
+      chevron.setAttribute('aria-hidden', 'true');
+      toggle.append(toggleText, chevron);
+      toggle.addEventListener('click', () => {
+        const open = toggle.getAttribute('aria-expanded') === 'true';
+        toggle.setAttribute('aria-expanded', String(!open));
+        toggleText.textContent = t(open ? 'roster.teamShow' : 'roster.teamHide');
+        chevron.textContent = open ? '⌄' : '⌃';
+        section.classList.toggle('is-collapsed', open);
+        grid.hidden = open;
+      });
+      head.append(crest, identity, shine, toggle);
+    } else {
+      head.append(crest, identity, shine);
+    }
+    section.append(halo, head);
+
+    if (!teamPlayers.length) {
+      section.append(node('p', 'roster-empty', t('roster.empty')));
+    } else {
+      teamPlayers.forEach((player, index) => {
+        const card = node('article', 'roster-player');
+        card.style.setProperty('--i', String(index));
+        const inner = node('div', 'roster-player-inner');
+        const sheen = node('span', 'roster-player-sheen');
+        sheen.setAttribute('aria-hidden', 'true');
+        const top = node('div', 'roster-player-top');
+        const avatar = node('span', 'roster-avatar', initials(player.nick));
+        const rating = node('span', 'roster-rating');
+        rating.append(node('small', '', t('roster.rating')), node('b', '', Number(player.rating || 0).toFixed(1)));
+        top.append(avatar, rating);
+        const name = node('strong', 'roster-player-name', player.nick);
+        const meta = node('small', 'roster-player-meta', `${I18N.teamShortForGroup(player.team || team)} · ${Number(player.minutes || 0).toFixed(1)} min`);
+        const stats = node('div', 'roster-player-stats');
+        [
+          [t('stats.g'), player.goals ?? 0],
+          [t('stats.a'), player.assists ?? 0],
+          [t('stats.shots'), player.shots ?? 0],
+          [t('stats.passes'), player.passes ?? 0]
+        ].forEach(([label, value]) => {
+          const item = node('span', 'roster-stat');
+          item.append(node('b', '', String(value)), node('small', '', label));
+          stats.append(item);
+        });
+        inner.append(sheen, top, name, meta, stats);
+        card.append(inner);
+        if (mvpName && mvpName === player.nick) {
+          card.classList.add('is-mvp');
+          const badge = node('span', 'roster-mvp', t('roster.mvp'));
+          card.append(badge);
+        }
+        card.addEventListener('pointermove', event => {
+          if (window.matchMedia('(hover: hover)').matches) {
+            const box = card.getBoundingClientRect();
+            const px = (event.clientX - box.left) / box.width - 0.5;
+            const py = (event.clientY - box.top) / box.height - 0.5;
+            card.style.setProperty('--ry', `${(px * 16).toFixed(2)}deg`);
+            card.style.setProperty('--rx', `${(-py * 13).toFixed(2)}deg`);
+            card.style.setProperty('--px', `${(px * 8).toFixed(1)}px`);
+            card.style.setProperty('--py', `${(py * 8).toFixed(1)}px`);
+          }
+        });
+        card.addEventListener('pointerleave', () => {
+          card.style.setProperty('--ry', '0deg');
+          card.style.setProperty('--rx', '0deg');
+          card.style.setProperty('--px', '0px');
+          card.style.setProperty('--py', '0px');
+        });
+        grid.append(card);
+      });
+      section.append(grid);
+    }
+    host.append(section);
+  }
+}
+
+function heatColor(value) {
+  const stops = [
+    [0.04, [31, 82, 180, 0]],
+    [0.18, [56, 189, 248, 0.2]],
+    [0.36, [139, 92, 246, 0.42]],
+    [0.56, [236, 72, 153, 0.62]],
+    [0.76, [249, 115, 22, 0.78]],
+    [1, [254, 240, 138, 0.94]]
+  ];
+  const v = Math.max(0, Math.min(1, value));
+  for (let i = 0; i < stops.length - 1; i += 1) {
+    const [a, colorA] = stops[i];
+    const [b, colorB] = stops[i + 1];
+    if (v >= a && v <= b) {
+      const ratio = (v - a) / Math.max(0.0001, b - a);
+      return colorA.map((channel, index) => Math.round(channel + (colorB[index] - channel) * ratio));
+    }
+  }
+  return stops[stops.length - 1][1];
+}
+
+function paintHeatmap(canvas, points, field) {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const width = 96;
+  const height = Math.max(30, Math.round(width * field.halfHeight / field.halfWidth));
+  canvas.width = width;
+  canvas.height = height;
+  context.clearRect(0, 0, width, height);
+  if (!points.length) return;
+  const density = new Float32Array(width * height);
+  const radius = 6;
+  const sigma = 2.35;
+  const logicalWidth = 1000;
+  const logicalHeight = Math.round(logicalWidth * field.halfHeight / field.halfWidth);
+  const padX = 20 / logicalWidth;
+  const padY = 20 / logicalHeight;
+  for (const point of points) {
+    const normalizedX = padX + ((point.x + field.halfWidth) / (field.halfWidth * 2)) * (1 - padX * 2);
+    const normalizedY = padY + ((point.y + field.halfHeight) / (field.halfHeight * 2)) * (1 - padY * 2);
+    const centerX = normalizedX * (width - 1);
+    const centerY = normalizedY * (height - 1);
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      const y = Math.round(centerY) + dy;
+      if (y < 0 || y >= height) continue;
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const x = Math.round(centerX) + dx;
+        if (x < 0 || x >= width) continue;
+        density[y * width + x] += Math.exp(-(dx * dx + dy * dy) / (2 * sigma * sigma));
+      }
+    }
+  }
+  let peak = 0;
+  for (let i = 0; i < density.length; i += 1) peak = Math.max(peak, density[i]);
+  if (peak <= 0) return;
+  const image = context.createImageData(width, height);
+  for (let i = 0; i < density.length; i += 1) {
+    if (density[i] <= 0) continue;
+    const value = Math.pow(density[i] / peak, 0.68);
+    const [red, green, blue, alpha] = heatColor(value);
+    const offset = i * 4;
+    image.data[offset] = red;
+    image.data[offset + 1] = green;
+    image.data[offset + 2] = blue;
+    image.data[offset + 3] = Math.round(alpha * 255 * Math.min(1, 0.35 + value));
+  }
+  context.putImageData(image, 0, 0);
+}
+
+function buildPitchSvg(field, points) {
+  const width = 1000;
+  const height = Math.round(width * field.halfHeight / field.halfWidth);
+  const padX = 20;
+  const padY = 20;
+  const innerWidth = width - padX * 2;
+  const innerHeight = height - padY * 2;
+  const centerY = padY + innerHeight / 2;
+  const svg = svgNode('svg', {
+    class: 'heatmap-pitch',
+    viewBox: `0 0 ${width} ${height}`,
+    role: 'img',
+    'aria-label': t('heatmap.title')
+  });
+  const mapX = x => padX + ((Number(x) + field.halfWidth) / (field.halfWidth * 2)) * innerWidth;
+  const mapY = y => padY + ((Number(y) + field.halfHeight) / (field.halfHeight * 2)) * innerHeight;
+  svg.append(
+    svgNode('rect', { class: 'heatmap-pitch-bg', x: padX, y: padY, width: innerWidth, height: innerHeight, rx: 8 }),
+    svgNode('rect', { class: 'heatmap-pitch-line', x: padX, y: padY, width: innerWidth, height: innerHeight, rx: 8, fill: 'none' }),
+    svgNode('line', { class: 'heatmap-pitch-line', x1: width / 2, y1: padY, x2: width / 2, y2: padY + innerHeight }),
+    svgNode('circle', { class: 'heatmap-pitch-line', cx: width / 2, cy: centerY, r: Math.min(innerHeight * 0.27, innerWidth * 0.09) }),
+    svgNode('circle', { class: 'heatmap-pitch-dot', cx: width / 2, cy: centerY, r: 2.2 })
+  );
+  const boxWidth = innerWidth * 0.15;
+  const boxHeight = innerHeight * 0.58;
+  const smallBoxWidth = innerWidth * 0.065;
+  const smallBoxHeight = innerHeight * 0.29;
+  for (const side of [-1, 1]) {
+    const x = side < 0 ? padX : width - padX - boxWidth;
+    const smallX = side < 0 ? padX : width - padX - smallBoxWidth;
+    svg.append(
+      svgNode('rect', { class: 'heatmap-pitch-line', x, y: centerY - boxHeight / 2, width: boxWidth, height: boxHeight, fill: 'none' }),
+      svgNode('rect', { class: 'heatmap-pitch-line', x: smallX, y: centerY - smallBoxHeight / 2, width: smallBoxWidth, height: smallBoxHeight, fill: 'none' }),
+      svgNode('circle', { class: 'heatmap-pitch-dot', cx: side < 0 ? padX + boxWidth * 0.68 : width - padX - boxWidth * 0.68, cy: centerY, r: 2 })
+    );
+    svg.append(svgNode('rect', {
+      class: 'heatmap-pitch-goal',
+      x: side < 0 ? padX - 14 : width - padX,
+      y: centerY - innerHeight * 0.11,
+      width: 14,
+      height: innerHeight * 0.22,
+      rx: 3
+    }));
+  }
+  if (points.length) {
+    const step = Math.max(1, Math.ceil(points.length / 140));
+    const trail = svgNode('g', { class: 'heatmap-trail', 'aria-hidden': 'true' });
+    points.forEach((point, index) => {
+      if (index % step !== 0) return;
+      trail.append(svgNode('circle', { cx: mapX(point.x), cy: mapY(point.y), r: index === points.length - 1 ? 4 : 1.7 }));
+    });
+    svg.append(trail);
+  }
+  return svg;
+}
+
+function heatZoneLabel(points, field) {
+  if (!points.length) return t('heatmap.empty');
+  const average = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+  const ratio = average / field.halfWidth;
+  if (ratio < -0.22) return t('heatmap.zoneLeft');
+  if (ratio > 0.22) return t('heatmap.zoneRight');
+  return t('heatmap.zoneCenter');
+}
+
+function renderHeatmap(data) {
+  const host = $('heatmapPanel');
+  if (!host) return;
+  host.replaceChildren();
+  const frames = Array.isArray(data.replayFrames) ? data.replayFrames : [];
+  const roster = (Array.isArray(data.players) ? data.players : []).filter(player => player.nick);
+  const known = new Set(roster.map(player => player.nick));
+  for (const frame of frames) {
+    for (const entry of frame.players || []) {
+      if (entry?.name && !known.has(entry.name)) {
+        roster.push({ nick: entry.name, team: entry.team === 'Blue' ? 'Blue' : 'Red', rating: 0, goals: 0, assists: 0, shots: 0, passes: 0, minutes: 0 });
+        known.add(entry.name);
+      }
+    }
+  }
+  if (!frames.length || !roster.length) {
+    host.append(node('p', 'insight-empty', t('heatmap.empty')));
+    return;
+  }
+  roster.sort((a, b) => {
+    const teamOrder = { Red: 0, Blue: 1 };
+    return (teamOrder[a.team] ?? 2) - (teamOrder[b.team] ?? 2) || Number(b.rating || 0) - Number(a.rating || 0);
+  });
+  if (!heatmapSelectedName || !roster.some(player => player.nick === heatmapSelectedName)) {
+    heatmapSelectedName = roster[0].nick;
+  }
+  const toolbar = node('div', 'heatmap-toolbar');
+  const picker = node('label', 'heatmap-player-picker');
+  picker.append(node('span', 'heatmap-picker-label', t('heatmap.pick')));
+  const select = node('select', 'heatmap-select');
+  select.id = 'heatmapPlayerSelect';
+  roster.forEach(player => {
+    const option = node('option', '', `${player.nick} · ${I18N.teamShortForGroup(player.team)}`);
+    option.value = player.nick;
+    select.append(option);
+  });
+  select.value = heatmapSelectedName;
+  picker.append(select);
+  toolbar.append(picker);
+
+  const stage = node('div', 'heatmap-stage');
+  const pitchWrap = node('div', 'heatmap-pitch-wrap');
+  const side = node('aside', 'heatmap-side');
+  const sideKicker = node('small', 'heatmap-side-kicker', t('heatmap.selected'));
+  const playerName = node('strong', 'heatmap-player-name');
+  const teamChip = node('span', 'heatmap-team-chip');
+  const zoneKicker = node('small', 'heatmap-zone-kicker', t('heatmap.hotZone'));
+  const zoneName = node('b', 'heatmap-zone-name');
+  const metrics = node('div', 'heatmap-metrics');
+  const legend = node('div', 'heatmap-legend');
+  legend.append(
+    node('span', '', t('heatmap.legend')),
+    node('i', 'heatmap-legend-bar'),
+    node('span', '', t('heatmap.legendHot'))
+  );
+  side.append(sideKicker, playerName, teamChip, zoneKicker, zoneName, metrics, legend);
+  stage.append(pitchWrap, side);
+  host.append(toolbar, stage);
+
+  const quick = node('div', 'heatmap-quick');
+  quick.setAttribute('aria-label', t('heatmap.pick'));
+  const chipButtons = new Map();
+  roster.forEach(player => {
+    const button = node('button', 'heatmap-chip');
+    button.type = 'button';
+    button.textContent = player.nick;
+    button.classList.add(player.team === 'Blue' ? 'is-blue' : 'is-red');
+    button.addEventListener('click', () => {
+      heatmapSelectedName = player.nick;
+      select.value = player.nick;
+      update(player.nick);
+    });
+    chipButtons.set(player.nick, button);
+    quick.append(button);
+  });
+  host.insertBefore(quick, stage);
+
+  let currentField = resolveField(data);
+  function update(name) {
+    const player = roster.find(item => item.nick === name) || roster[0];
+    const field = resolveField(data);
+    currentField = field;
+    const points = [];
+    for (const frame of frames) {
+      for (const entry of frame.players || []) {
+        if (entry?.name === player.nick && Number.isFinite(entry.x) && Number.isFinite(entry.y)) {
+          points.push({ x: entry.x, y: entry.y });
+          break;
+        }
+      }
+    }
+    pitchWrap.style.aspectRatio = `${field.halfWidth} / ${field.halfHeight}`;
+    pitchWrap.replaceChildren(buildPitchSvg(field, points));
+    const canvas = node('canvas', 'heatmap-canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    paintHeatmap(canvas, points, field);
+    pitchWrap.append(canvas);
+    playerName.textContent = player.nick;
+    teamChip.textContent = I18N.teamShortForGroup(player.team);
+    teamChip.className = `heatmap-team-chip ${player.team === 'Blue' ? 'is-blue' : 'is-red'}`;
+    zoneName.textContent = heatZoneLabel(points, field);
+    metrics.replaceChildren();
+    [
+      [t('stats.g'), player.goals ?? 0],
+      [t('stats.a'), player.assists ?? 0],
+      [t('stats.shots'), player.shots ?? 0],
+      [t('heatmap.samples', { count: points.length }), '']
+    ].forEach(([label, value]) => {
+      const metric = node('span', 'heatmap-metric');
+      metric.append(node('b', '', String(value)), node('small', '', label));
+      metrics.append(metric);
+    });
+    for (const [nick, button] of chipButtons) button.classList.toggle('is-active', nick === player.nick);
+  }
+  select.addEventListener('change', event => {
+    heatmapSelectedName = event.target.value;
+    update(heatmapSelectedName);
+  });
+  update(heatmapSelectedName);
+}
+
+function renderLeaguePanel(data) {
+  const panel = $('leaguePanel');
+  if (!panel) return;
+  const isResetView = Boolean(data.leagueReset);
+  const resetType = data.leagueReset?.type === 'rr' ? 'rr' : 'swap';
+  const resetAppliedKey = resetType === 'rr' ? 'league.rrApplied' : 'league.resetApplied';
+  const resetDetailKey = resetType === 'rr' ? 'league.rrResetDetail' : 'league.resetDetail';
+  const resetViewKey = resetType === 'rr' ? 'league.rrResetView' : 'league.resetView';
+  const source = isResetView ? (leagueFullReport || data) : data;
+  const league = source?.league;
+  if (!league?.enabled && !isResetView) {
+    panel.replaceChildren();
+    panel.classList.add('hidden');
+    return;
+  }
+  panel.classList.remove('hidden');
+  panel.className = `league-panel ${isResetView ? 'is-reset' : 'is-active'}`;
+  panel.replaceChildren();
+  const events = league?.events || [];
+  const shell = node('div', 'league-shell');
+  const head = node('div', 'league-head');
+  const titleWrap = node('div', 'league-title-wrap');
+  const badge = node('span', 'league-badge');
+  const badgeIcon = node('i', 'league-badge-icon', '!');
+  badgeIcon.setAttribute('aria-hidden', 'true');
+  badge.append(badgeIcon, node('span', '', t('league.badge')));
+  const title = node('h3', 'league-title', isResetView ? t(resetAppliedKey) : (events.length ? t('league.events') : t('league.active')));
+  const subtitle = node('p', 'league-subtitle', isResetView
+    ? t(resetDetailKey, { time: data.leagueReset?.time || '--:--' })
+    : (events.length ? t('league.activeHint') : t('league.noEvents')));
+  titleWrap.append(badge, title, subtitle);
+  const count = node('span', 'league-count', isResetView
+    ? t(resetViewKey)
+    : t('league.eventsCount', { count: events.length }));
+  head.append(titleWrap, count);
+  shell.append(head);
+
+  if (league?.lagTest === 'skipFirst30s') {
+    const banner = node('div', 'league-banner is-lag');
+    const icon = node('span', 'league-banner-icon', '⏱');
+    icon.setAttribute('aria-hidden', 'true');
+    const copy = node('div', 'league-banner-copy');
+    copy.append(node('b', '', t('league.lagSkipped')), node('p', '', t('league.lagSkippedDetail')));
+    banner.append(icon, copy);
+    shell.append(banner);
+  }
+
+  if (isResetView) {
+    const banner = node('div', 'league-banner is-reset');
+    const icon = node('span', 'league-banner-icon', '↺');
+    icon.setAttribute('aria-hidden', 'true');
+    const copy = node('div', 'league-banner-copy');
+    copy.append(node('b', '', t(resetAppliedKey)), node('p', '', t(resetDetailKey, { time: data.leagueReset?.time || '--:--' })));
+    const back = node('button', 'league-button is-primary', t('league.backFull'));
+    back.type = 'button';
+    back.addEventListener('click', restoreLeagueFullView);
+    banner.append(icon, copy, back);
+    shell.append(banner);
+  } else {
+    if (events.some(event => event.type === 'rr') && league?.reset?.type !== 'rr') {
+      const banner = node('div', 'league-banner is-rr');
+      const icon = node('span', 'league-banner-icon', '↻');
+      icon.setAttribute('aria-hidden', 'true');
+      const copy = node('div', 'league-banner-copy');
+      copy.append(node('b', '', t('league.rr')), node('p', '', t('league.rrDetail')));
+      banner.append(icon, copy);
+      shell.append(banner);
+    }
+    if (events.length) {
+      const commands = node('details', 'league-commands');
+      const summary = node('summary', 'league-commands-summary');
+      const summaryTitle = node('span', 'league-commands-title', t('league.commandsDetail'));
+      const summaryCount = node('span', 'league-commands-count', t('league.eventsCount', { count: events.length }));
+      const summaryChevron = node('span', 'league-commands-chevron', '⌄');
+      summaryChevron.setAttribute('aria-hidden', 'true');
+      summary.append(summaryTitle, summaryCount, summaryChevron);
+      commands.append(summary);
+      const list = node('div', 'league-timeline');
+      const eventStyles = {
+        rr: ['↻', 'league.eventRr'],
+        swap: ['⇄', 'league.eventSwap'],
+        pause: ['⏸', 'league.eventPause'],
+        stop: ['🛑', 'league.eventStop'],
+        change: ['↔', 'league.eventChange']
+      };
+      events.forEach(event => {
+        const [icon, titleKey] = eventStyles[event.type] || eventStyles.rr;
+        const row = node('div', `league-event is-${event.type}`);
+        row.append(node('span', 'league-event-time', event.time || '--:--'));
+        const marker = node('i', 'league-event-marker', icon);
+        marker.setAttribute('aria-hidden', 'true');
+        const copy = node('div', 'league-event-copy');
+        copy.append(node('b', '', t(titleKey)));
+        const metaParts = [];
+        if (event.command) metaParts.push(event.command);
+        if (event.target) metaParts.push(event.target);
+        if (event.author) metaParts.push(t('league.by', { name: event.author }));
+        const meta = node('small', 'league-event-meta', metaParts.join(' · '));
+        copy.append(meta);
+        row.append(marker, copy);
+        list.append(row);
+      });
+      commands.append(list);
+      shell.append(commands);
+    } else {
+      const empty = node('div', 'league-empty');
+      empty.append(node('span', 'league-empty-icon', '⌁'), node('p', '', t('league.noEvents')));
+      shell.append(empty);
+    }
+    const reset = league?.reset;
+    if (reset?.report) {
+      const key = `${reset.tick}-${reset.time}`;
+      if (dismissedSwapKey !== key) {
+        const prompt = node('div', 'league-swap-prompt');
+        const resetIsChange = reset.type === 'change';
+        const resetIsRr = reset.type === 'rr';
+        const icon = node('span', 'league-swap-icon', resetIsRr ? '↻' : '⇄');
+        icon.setAttribute('aria-hidden', 'true');
+        const copy = node('div', 'league-swap-copy');
+        copy.append(
+          node('b', '', t(resetIsRr ? 'league.rr' : (resetIsChange ? 'league.change' : 'league.swap'))),
+          node('p', '', t(resetIsRr ? 'league.rrPrompt' : (resetIsChange ? 'league.changeDetail' : 'league.swapDetail'))),
+          node('small', '', `${reset.time || '--:--'}${reset.target ? ` · ${reset.target}` : ''}${reset.author ? ` · ${t('league.by', { name: reset.author })}` : ''}`)
+        );
+        const actions = node('div', 'league-swap-actions');
+        const resetButton = node('button', 'league-button is-primary', t(resetIsRr ? 'league.rrYes' : 'league.resetYes'));
+        resetButton.type = 'button';
+        resetButton.addEventListener('click', applyLeagueResetView);
+        const keepButton = node('button', 'league-button is-ghost', t(resetIsRr ? 'league.rrNo' : 'league.resetNo'));
+        keepButton.type = 'button';
+        keepButton.addEventListener('click', () => {
+          dismissedSwapKey = key;
+          renderLeaguePanel(data);
+        });
+        actions.append(resetButton, keepButton);
+        prompt.append(icon, copy, actions);
+        shell.append(prompt);
+      } else {
+        const kept = node('div', 'league-kept');
+        kept.append(node('span', '', t(reset.type === 'rr' ? 'league.rrNo' : 'league.resetNo')));
+        const reopen = node('button', 'league-link', t(reset.type === 'rr' ? 'league.rrResetShort' : 'league.resetShort'));
+        reopen.type = 'button';
+        reopen.addEventListener('click', () => {
+          dismissedSwapKey = null;
+          renderLeaguePanel(data);
+        });
+        kept.append(reopen);
+        shell.append(kept);
+      }
+    }
+  }
+  panel.append(shell);
+}
+
+function applyLeagueResetView() {
+  const full = leagueFullReport || lastReport;
+  const reset = full?.league?.reset;
+  if (!reset?.report) return false;
+  const alternate = reset.report;
+  renderReport(alternate, { scroll: false });
+  if (lastViewer) {
+    window.loadViewer(lastViewer, alternate);
+    window.seekViewerToTick?.(reset.tick);
+  }
+  return true;
+}
+
+function restoreLeagueFullView() {
+  const full = leagueFullReport;
+  if (!full) return false;
+  renderReport(full, { scroll: false });
+  if (lastViewer) {
+    window.loadViewer(lastViewer, full);
+    window.seekViewerToTick?.(full.league?.reset?.tick || 0);
+  }
+  return true;
+}
+
+window.applyLeagueResetView = applyLeagueResetView;
+window.restoreLeagueFullView = restoreLeagueFullView;
+
 function renderReport(data, { scroll = true } = {}) {
   if (!data?.match || !Array.isArray(data.players)) throw new Error(t('error.incompleteReport'));
+  if (data.league?.enabled && !data.leagueReset) {
+    if (leagueFullReport !== data) dismissedSwapKey = null;
+    leagueFullReport = data;
+  }
   lastReport = data;
+  const legacy = data.legacyFormat === true;
+  const reportRoot = $('report');
+  reportRoot.classList.toggle('is-legacy', legacy);
+  const legacyNote = $('legacyNote');
+  if (legacyNote) {
+    legacyNote.hidden = !legacy;
+    legacyNote.textContent = legacy ? t('report.legacyNote') : '';
+  }
+  const legacyHidden = [
+    $('mvpName')?.closest('.mvp'),
+    document.querySelector('.insights-stack'),
+    $('teamStats')?.closest('.report-card'),
+    $('playerStats')?.closest('.report-card')
+  ];
+  legacyHidden.forEach(element => element?.classList.toggle('hidden', legacy));
   const match = data.match;
   $('redScore').textContent = Number(match.redScore || 0);
   $('blueScore').textContent = Number(match.blueScore || 0);
   applyScoreboardIdentity(match);
-  $('reportMeta').textContent = t('report.metaDetail', {
-    file: match.filename || 'Replay',
-    part: match.part || 1,
-    duration: formatDuration(match.duration)
-  });
+  $('reportMeta').textContent = match.leagueCombined
+    ? t('report.metaDetailCombined', {
+      file: match.filename || 'Replay',
+      duration: formatDuration(match.duration)
+    })
+    : t('report.metaDetail', {
+      file: match.filename || 'Replay',
+      part: match.part || 1,
+      duration: formatDuration(match.duration)
+    });
 
   const mvp = data.mvp;
   $('mvpName').textContent = mvp?.name || t('mvp.unknown');
@@ -385,6 +1063,10 @@ function renderReport(data, { scroll = true } = {}) {
     })
     : t('mvp.noDetail');
   $('mvpRating').textContent = mvp ? Number(mvp.rating).toFixed(1) : '—';
+
+  renderLeaguePanel(data);
+  renderRosters(data);
+  renderHeatmap(data);
 
   const teamName = team => I18N.teamNameForGroup(team, data);
   const teamShort = team => I18N.teamShortForGroup(team);
@@ -532,6 +1214,10 @@ window.openSavedMatch = payload => {
       savedReplayName.textContent = payload.report?.match?.filename || payload.match?.filename || t('matches.savedReplay');
       savedReplayBar.classList.remove('hidden');
     }
+    lastViewer = payload.viewer || null;
+    leagueFullReport = null;
+    dismissedSwapKey = null;
+    heatmapSelectedName = null;
     $('report').classList.remove('hidden');
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
@@ -545,10 +1231,51 @@ window.openSavedMatch = payload => {
   }
 };
 
+// El lag test se pregunta antes de analizar: la respuesta decide si el
+// servidor cuenta o descarta los primeros 30 segundos de la repetición.
+function askLagTestChoice() {
+  const modal = $('lagTestModal');
+  if (!modal) return Promise.resolve(true);
+  return new Promise(resolve => {
+    lagTestResolver = resolve;
+    modal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    $('lagTestYes')?.focus();
+  });
+}
+
+function closeLagTestPrompt(answer) {
+  const modal = $('lagTestModal');
+  modal?.classList.add('hidden');
+  document.body.style.overflow = '';
+  if (!lagTestResolver) return;
+  const resolve = lagTestResolver;
+  lagTestResolver = null;
+  resolve(answer);
+}
+
+$('lagTestYes')?.addEventListener('click', () => closeLagTestPrompt(true));
+$('lagTestNo')?.addEventListener('click', () => closeLagTestPrompt(false));
+$('lagTestCancel')?.addEventListener('click', () => closeLagTestPrompt(null));
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !$('lagTestModal')?.classList.contains('hidden')) {
+    closeLagTestPrompt(null);
+  }
+});
+
 reviewBtn.addEventListener('click', async () => {
   if (!selectedFile) return;
-  window.unlockViewerAudio?.();
   reviewBtn.disabled = true;
+  let lagTest = 'yes';
+  if (leagueMode) {
+    const choice = await askLagTestChoice();
+    if (choice === null) {
+      updateReviewAvailability();
+      return;
+    }
+    lagTest = choice ? 'yes' : 'no';
+  }
+  window.unlockViewerAudio?.();
   savedReplayBar?.classList.add('hidden');
   $('report').classList.add('hidden');
   showError('');
@@ -564,6 +1291,8 @@ reviewBtn.addEventListener('click', async () => {
     form.append('file', selectedFile);
     form.append('redName', redTeamNameInput?.value.trim() || '');
     form.append('blueName', blueTeamNameInput?.value.trim() || '');
+    form.append('leagueMode', leagueMode ? '1' : '0');
+    form.append('lagTest', lagTest);
     if (teamLogos.red) form.append('redLogo', teamLogos.red);
     if (teamLogos.blue) form.append('blueLogo', teamLogos.blue);
     const response = await fetch(API, { method: 'POST', body: form, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
@@ -573,6 +1302,10 @@ reviewBtn.addEventListener('click', async () => {
     if (!payload.ok || !payload.report) throw new Error(t('error.invalidReport'));
     setLoadingProgress(100);
     await new Promise(resolve => setTimeout(resolve, 500));
+    lastViewer = payload.viewer || null;
+    leagueFullReport = null;
+    dismissedSwapKey = null;
+    heatmapSelectedName = null;
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
     if (payload.matchSaved) document.dispatchEvent(new CustomEvent('vivet:matches-changed'));
@@ -593,14 +1326,46 @@ $('newAnalysisBtn').addEventListener('click', () => {
   resetTeamIdentity();
   showError('');
   savedReplayBar?.classList.add('hidden');
+  lastViewer = null;
+  lastReport = null;
+  leagueFullReport = null;
+  dismissedSwapKey = null;
+  heatmapSelectedName = null;
+  setRosterToggleState(false);
   window.loadViewer(null);
   $('report').classList.add('hidden');
+  $('leaguePanel').classList.add('hidden');
+  $('leaguePanel').replaceChildren();
   $('analyzer').scrollIntoView({ behavior: 'smooth' });
+});
+
+// La plantilla de ambos equipos se guarda en una categoría plegable para no
+// alargar el informe; el estado se conserva al repintar el idioma o el reset.
+function setRosterToggleState(open) {
+  const toggle = $('rosterToggle');
+  const host = $('teamRosters');
+  const card = $('rosterCard');
+  if (!toggle || !host) return;
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.classList.toggle('is-open', open);
+  host.hidden = !open;
+  card?.classList.toggle('is-open', open);
+  const label = toggle.querySelector('.insight-toggle-text');
+  if (label) {
+    const key = open ? 'roster.toggleHide' : 'roster.toggleShow';
+    label.dataset.i18n = key;
+    label.textContent = t(key);
+  }
+}
+
+$('rosterToggle')?.addEventListener('click', () => {
+  setRosterToggleState($('rosterToggle')?.getAttribute('aria-expanded') !== 'true');
 });
 
 document.addEventListener('vivet:language', () => {
   refreshFileUI();
   renderAllTeamLogos();
+  setLeagueMode(leagueMode);
   if (lastReport && !$('report').classList.contains('hidden')) {
     try { renderReport(lastReport, { scroll: false }); } catch (error) { console.warn('No se pudo actualizar el informe:', error); }
   }
@@ -623,3 +1388,4 @@ syncTopNav();
 
 refreshFileUI();
 renderAllTeamLogos();
+setLeagueMode(false);

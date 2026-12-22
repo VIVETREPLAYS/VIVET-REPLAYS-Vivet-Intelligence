@@ -11,3 +11,6 @@ data/
 *.log
 .DS_Store
 npm-debug.log*
+
+# Binario nativo del lector .hbr
+server/legacy/bin/

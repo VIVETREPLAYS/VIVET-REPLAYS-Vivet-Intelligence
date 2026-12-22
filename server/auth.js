@@ -307,6 +307,8 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       duration: Math.max(0, Number(summary?.duration) || 0),
       mvpName: safeText(summary?.mvpName, '—'),
       mvpRating: Number.isFinite(rating) ? rating : null,
+      leagueMode: summary?.leagueMode === true,
+      leagueEvents: Math.max(0, Math.trunc(Number(summary?.leagueEvents) || 0)),
       hasReplay,
       analyzedAt: new Date().toISOString()
     };

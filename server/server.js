@@ -8,6 +8,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRecorder } from './recorder.js';
 import { setupAuth } from './auth.js';
+import { buildCombinedLeagueMatch, collectLeagueInfo, createLeagueTracker, trimLeagueAnalysis } from './league.js';
+import { readLegacyHeader, readLegacyReplay } from './legacy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -50,7 +52,7 @@ const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_FILE, files: 1 },
   fileFilter(_req, file, cb) {
-    if (!/\.hbr2$/i.test(file.originalname)) return cb(new Error('Este motor procesa archivos .hbr2. Los .hbr antiguos de Flash no son compatibles.'));
+    if (!/\.(hbr2|hbr)$/i.test(file.originalname)) return cb(new Error('Selecciona una repetición .hbr2 o .hbr.'));
     cb(null, true);
   }
 });
@@ -129,6 +131,22 @@ function applyTeamIdentity(report, identity) {
   report.match.blueLogo = identity.blueLogo || '';
   return report;
 }
+function readFieldInfo(stadium) {
+  if (!stadium) return null;
+  const paintedHalfWidth = Number(stadium.w) || Number(stadium.width) || 0;
+  const paintedHalfHeight = Number(stadium.h) || Number(stadium.height) || 0;
+  const halfWidth = Math.max(paintedHalfWidth, Number(stadium.width) || 0);
+  const halfHeight = Math.max(paintedHalfHeight, Number(stadium.height) || 0);
+  if (!halfWidth || !halfHeight) return null;
+  return {
+    halfWidth,
+    halfHeight,
+    paintedHalfWidth: paintedHalfWidth || halfWidth,
+    paintedHalfHeight: paintedHalfHeight || halfHeight,
+    background: stadium.bg?.type || 'grass',
+    name: stadium.name || ''
+  };
+}
 function percent(a, b) { const total = Number(a || 0) + Number(b || 0); return total ? Math.round(Number(a || 0) / total * 100) : 0; }
 function shotConversion(goals, shots) {
   const total = Number(shots || 0);
@@ -152,7 +170,7 @@ function analyzeMvpScore(player) {
 function teamDisplayName(team) {
   return team === 'Red' ? 'Rojo' : team === 'Blue' ? 'Azul' : 'Equipo';
 }
-function normalizeMatch(match, index, analysis, filename) {
+function normalizeMatch(match, index, analysis, filename, { teamOverride, viewerNames } = {}) {
   const redNames = new Set(match.redTeam || []);
   const blueNames = new Set(match.blueTeam || []);
   const shots = Array.isArray(match.shots) ? match.shots : [];
@@ -173,7 +191,8 @@ function normalizeMatch(match, index, analysis, filename) {
   let players = (match.player || []).map(p => {
     const rawNick = typeof p.nick === 'string' ? p.nick : '';
     const nick = safeText(rawNick, 'Jugador');
-    const team = redNames.has(rawNick) ? 'Red' : blueNames.has(rawNick) ? 'Blue' : 'Unknown';
+    const team = teamOverride?.get?.(rawNick)
+      || (redNames.has(rawNick) ? 'Red' : blueNames.has(rawNick) ? 'Blue' : 'Unknown');
     const player = {
       nick,
       team,
@@ -234,14 +253,20 @@ function normalizeMatch(match, index, analysis, filename) {
     { key: 'conversion', label: 'Conversión de tiros', red: shotConversion(replayRedScore, match.shotsRed), blue: shotConversion(replayBlueScore, match.shotsBlue), suffix: '%' }
   ];
   const entryById = new Map((analysis.playerEntries || []).map(p => [p.id, p.name]));
+  // El propio visor guarda el nombre de cada id mientras recorre la sala.
+  // Es la fuente de respaldo fiable si el motor no expone playerEntries.
+  const recordedNames = viewerNames && typeof viewerNames === 'object' ? viewerNames : {};
   const teamByName = new Map();
   for (const n of redNames) teamByName.set(n, 'Red');
   for (const n of blueNames) teamByName.set(n, 'Blue');
+  if (teamOverride instanceof Map) {
+    for (const [name, team] of teamOverride) teamByName.set(name, team);
+  }
   const frames = (analysis.positions || []).map(frame => ({
     tick: frame.tick,
     ball: Array.isArray(frame.ball) ? frame.ball : null,
     players: (frame.players || []).map(([id, x, y]) => {
-      const name = entryById.get(id) || `Jugador ${id}`;
+      const name = entryById.get(id) || recordedNames[id] || `Jugador ${id}`;
       return { name, x, y, team: teamByName.get(name) || 'Unknown' };
     })
   }));
@@ -260,7 +285,7 @@ function normalizeMatch(match, index, analysis, filename) {
     replayFrames: frames,
     playerNames: analysis.playerList || [],
     engine: 'HaxBall Replay Analyzer / @hbra/replay-core',
-    engineMeta: { statsVersion: analysis.statsVersion, simulateMs: Math.round(analysis.simulateMs || 0), sampledEveryTicks: 60 }
+    engineMeta: { statsVersion: analysis.statsVersion, simulateMs: Math.round(analysis.simulateMs || 0), sampledEveryTicks: 30 }
   };
 }
 
@@ -278,36 +303,388 @@ fsSync.watch(dataDir, { recursive: true }, (_event, filename) => {
 });
 const accounts = await setupAuth(app, { dataDir });
 
+function legacyTimeLabel(frame) {
+  const totalSeconds = Math.round(Math.max(0, Number(frame) || 0) / 60);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds - minutes * 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+// Los .hbr de Flash no guardan autor de goles ni estadísticas individuales.
+// Reconstruimos posiciones y marcador con el lector nativo, pero no inventamos
+// tiros, pases, posesión o valoraciones que el formato no contiene.
+async function buildLegacyResponse(req, parsed, teamIdentity, simulateMs) {
+  const totalFrames = Math.max(0, Number(parsed.totalFrames) || 0);
+  const initial = Array.isArray(parsed.initialScore) ? parsed.initialScore : [0, 0];
+  const startScore = [Number(initial[0]) || 0, Number(initial[1]) || 0];
+  let red = 0;
+  let blue = 0;
+  const matchGoals = (parsed.goals || []).map(goal => {
+    if (goal.team === 'Red') red += 1;
+    else blue += 1;
+    return { for: goal.team === 'Red' ? 'Red' : 'Blue', currentScore: [red, blue] };
+  });
+  const redTeam = [];
+  const blueTeam = [];
+  for (const player of parsed.players || []) {
+    if (!player?.name || !player.name.trim()) continue;
+    if (player.team === 'Red') redTeam.push(player.name);
+    else if (player.team === 'Blue') blueTeam.push(player.name);
+  }
+  const goalTimes = (parsed.goals || []).map((goal, index) => ({
+    match: 0,
+    goal: index,
+    replayTick: goal.frame,
+    gameTicks: goal.frame,
+    time: legacyTimeLabel(goal.frame)
+  }));
+  const match = {
+    redTeam,
+    blueTeam,
+    scoreAtStart: startScore,
+    scoreRed: red,
+    scoreBlue: blue,
+    gameTicks: totalFrames,
+    goals: matchGoals,
+    player: [],
+    shots: [],
+    passes: [],
+    playerTime: []
+  };
+  const analysis = {
+    header: { totalFrames },
+    goalTimes,
+    positions: [],
+    playerEntries: [],
+    playerList: [],
+    statsVersion: 0,
+    simulateMs
+  };
+  const filename = req.file.originalname;
+  let report = normalizeMatch(match, 0, analysis, filename, { viewerNames: parsed.names || {} });
+  report = applyTeamIdentity(report, teamIdentity);
+  report.legacyFormat = true;
+  report.legacyInfo = {
+    format: 'HBR',
+    version: parsed.version,
+    roomName: parsed.roomName || '',
+    initialScore: startScore,
+    totalFrames,
+    matchStarts: Array.isArray(parsed.matchStarts) ? parsed.matchStarts : []
+  };
+  report.mvp = null;
+  report.players = [];
+  report.teamStats = [];
+  report.replayFrames = [];
+  report.playerNames = [];
+  report.match.duration = totalFrames / 60;
+  report.match.frames = totalFrames;
+  report.match.mode = 'normal';
+  report.engine = 'HaxBall Flash Replay (.hbr) / hbr-reader';
+  report.engineMeta = {
+    statsVersion: 0,
+    simulateMs: Math.round(simulateMs || 0),
+    sampledEveryTicks: Math.max(1, Number(parsed.every) || 2)
+  };
+  const lastReport = report;
+  const viewer = {
+    every: Math.max(1, Number(parsed.every) || 2),
+    stadiums: Array.isArray(parsed.stadiums) ? parsed.stadiums : [],
+    frames: parsed.frames,
+    names: parsed.names || {},
+    chat: Array.isArray(parsed.chat) ? parsed.chat : [],
+    sounds: (parsed.goals || []).map(goal => ({
+      tick: goal.frame,
+      type: 'goal',
+      team: goal.team === 'Red' ? 'Red' : 'Blue'
+    }))
+  };
+  const engineName = report.engine;
+  const engineVersion = String(parsed.version || '');
+  const fileInfo = { name: filename, bytes: req.file.size, format: 'HBR' };
+  const analysisSummary = {
+    statsVersion: 0,
+    ticks: totalFrames,
+    simulateMs: Math.round(simulateMs || 0),
+    eventCount: (parsed.goals || []).length
+  };
+  let matchSaved = false;
+  try {
+    matchSaved = await accounts.recordMatch(req, {
+      filename: lastReport.match.filename,
+      redName: lastReport.match.redName,
+      blueName: lastReport.match.blueName,
+      customRedName: lastReport.match.customRedName,
+      customBlueName: lastReport.match.customBlueName,
+      redLogo: lastReport.match.redLogo,
+      blueLogo: lastReport.match.blueLogo,
+      redScore: lastReport.match.redScore,
+      blueScore: lastReport.match.blueScore,
+      duration: lastReport.match.duration,
+      part: lastReport.match.part,
+      goals: (lastReport.events || []).length,
+      mvpName: undefined,
+      mvpRating: undefined,
+      leagueMode: false,
+      leagueEvents: 0
+    }, {
+      report: lastReport,
+      viewer,
+      file: fileInfo,
+      engine: engineName,
+      engineVersion,
+      analysis: analysisSummary,
+      totalMatches: 1
+    });
+  } catch (saveError) {
+    console.error('[VIVET Replay Engine] No se pudo guardar el partido .hbr:', saveError);
+  }
+  return {
+    ok: true,
+    matchSaved,
+    viewer,
+    engine: engineName,
+    engineVersion,
+    file: fileInfo,
+    report: lastReport,
+    matches: [lastReport],
+    totalMatches: 1,
+    analysis: analysisSummary
+  };
+}
+
+
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'VIVET Replay Engine', engineInstalled: existsSync(engineEntry) }));
 app.post('/api/replays/analyze', (req, res) => {
   upload.single('file')(req, res, async error => {
     if (error) return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: 'upload_error', message: error.message });
     try {
-      if (!req.file) return res.status(400).json({ error: 'missing_file', message: 'Selecciona un archivo .hbr2.' });
+      if (!req.file) return res.status(400).json({ error: 'missing_file', message: 'Selecciona un archivo .hbr2 o .hbr.' });
       const bytes = new Uint8Array(req.file.buffer);
-      if (bytes.length < 12 || String.fromCharCode(...bytes.slice(0, 4)) !== 'HBR2') {
-        return res.status(400).json({ error: 'invalid_header', message: 'La cabecera no corresponde a una repetición HBR2 válida.' });
+      const hbr2Header = bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'HBR2';
+      const legacyHeader = readLegacyHeader(bytes);
+      if (!hbr2Header && !legacyHeader) {
+        return res.status(400).json({ error: 'invalid_header', message: 'La cabecera no corresponde a una repetición HBR2 o HBR válida.' });
       }
-      const version = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, false);
       const teamIdentity = readTeamIdentity(req.body);
       if (teamIdentity.invalidLogo) {
         return res.status(400).json({ error: 'invalid_team_logo', message: 'La imagen de equipo no es válida. Usa PNG, JPG o WebP de menos de 160 KB.' });
       }
+      if (legacyHeader) {
+        const started = Date.now();
+        const parsed = await readLegacyReplay(bytes);
+        const payload = await buildLegacyResponse(req, parsed, teamIdentity, Date.now() - started);
+        return res.json(payload);
+      }
+      const version = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, false);
+      const leagueMode = /^(1|true|liga|ligas|league)$/i.test(String(req.body?.leagueMode || '').trim());
+      // Lag test de liga: por defecto se cuentan los goles de los primeros
+      // 30 segundos. Solo cuando el usuario elige "No" se descarta ese tramo.
+      const lagTestAnswer = String(req.body?.lagTest || '').trim().toLowerCase();
+      const skipFirst30s = leagueMode && /^(no|0|false|skip)$/i.test(lagTestAnswer);
+      const lagTestCutoffTick = skipFirst30s ? 30 * 60 : null;
       const { analyzeReplay } = await getEngine();
       const recorder = createRecorder();
+      const leagueTracker = leagueMode ? await createLeagueTracker() : null;
+      const collectors = leagueTracker ? [recorder, leagueTracker] : [recorder];
       const result = analyzeReplay(bytes, {
-        collectors: [recorder],
-        positionsEvery: 60,
+        collectors,
+        positionsEvery: 30,
         collectPlayerPos: false,
         maxTicks: 12 * 60 * 60 * 60,
-        maxInflatedBytes: 64 * 1024 * 1024
+        maxInflatedBytes: 64 * 1024 * 1024,
+        ...(lagTestCutoffTick ? { captureAtTick: lagTestCutoffTick } : {})
       });
       if (!Array.isArray(result.matches) || !result.matches.length) {
         return res.status(422).json({ error: 'no_matches', message: 'La repetición se pudo leer, pero no contiene partidos completos que el analizador reconozca.' });
       }
-      const reports = result.matches.map((match, index) => normalizeMatch(match, index, result, req.file.originalname))
-        .map(report => applyTeamIdentity(report, teamIdentity));
-      const selected = reports.filter(r => r.match.duration > 0).at(-1) || reports.at(-1);
+      const reports = result.matches.map((match, index) => normalizeMatch(match, index, result, req.file.originalname, {
+        viewerNames: recorder.data.names
+      })).map(report => applyTeamIdentity(report, teamIdentity));
+      let selectedIndex = reports.length - 1;
+      if (leagueTracker) {
+        // En liga, un stop manual deja el partido terminado y el motor puede
+        // empezar otro fragmento (a veces de apenas unos segundos) antes de
+        // terminar la grabación. Ese fragmento no debe sustituir al partido
+        // completo: el marcador parecería tener solo 1 gol.
+        const leagueMeta = leagueTracker.result?.();
+        const commands = leagueMeta?.commands || [];
+        const lastStop = commands
+          .filter(command => command.type === 'stop')
+          .sort((a, b) => a.tick - b.tick)
+          .at(-1);
+        const trailing = reports[reports.length - 1];
+        if (lastStop && lastStop.matchIndex >= 0 && lastStop.matchIndex < reports.length - 1
+          && Number(trailing?.match?.duration || 0) < 90) {
+          selectedIndex = lastStop.matchIndex;
+        } else {
+          for (let i = reports.length - 1; i >= 0; i -= 1) {
+            if (reports[i].match.duration > 0) { selectedIndex = i; break; }
+          }
+        }
+      } else {
+        for (let i = reports.length - 1; i >= 0; i -= 1) {
+          if (reports[i].match.duration > 0) { selectedIndex = i; break; }
+        }
+      }
+      let selected = reports[selectedIndex];
+      const fieldInfo = readFieldInfo(recorder.data.stadiums?.[0]);
+      if (fieldInfo) reports.forEach(report => { report.field = fieldInfo; });
+      if (leagueTracker) {
+        const leagueInfo = collectLeagueInfo(leagueTracker, {
+          selectedIndex,
+          totalTicks: result.ticks,
+          goalTimes: result.goalTimes || []
+        });
+        let initialReport = null;
+        let finalReport = null;
+        let rrResetReport = null;
+        // El !rr que abre el grupo no ofrece reinicio si el lag test excluyó
+        // justamente ese tramo inicial (no hay nada que reiniciar).
+        const rrResetEligible = !leagueInfo.swaps.length
+          && leagueInfo.openingReset?.type === 'rr'
+          && leagueInfo.group.length > 1
+          && !(lagTestCutoffTick && Number(leagueInfo.openingReset.tick || 0) < lagTestCutoffTick);
+        try {
+          // El mapa de equipos debe incluir también a quienes solo jugaron el
+          // primer tiempo; los equipos del último tiempo mandan cuando existen.
+          const finalTeamByName = new Map(leagueInfo.teamByName);
+          for (let i = leagueInfo.group.length - 1; i >= 0; i -= 1) {
+            const rawMatch = result.matches[leagueInfo.group[i]];
+            for (const name of rawMatch?.redTeam || []) {
+              if (!finalTeamByName.has(name)) finalTeamByName.set(name, 'Red');
+            }
+            for (const name of rawMatch?.blueTeam || []) {
+              if (!finalTeamByName.has(name)) finalTeamByName.set(name, 'Blue');
+            }
+          }
+          const matchEnds = leagueInfo.group.map((matchIndex, ordinal) => {
+            const nextMatch = leagueInfo.group[ordinal + 1];
+            if (nextMatch !== undefined) {
+              return Math.max(0, Number(leagueInfo.matchStarts[nextMatch] ?? 0) - 1);
+            }
+            return leagueInfo.groupEnd;
+          });
+          const trimmedLeague = lagTestCutoffTick
+            ? trimLeagueAnalysis({
+              matches: result.matches,
+              goalTimes: result.goalTimes || [],
+              // Si la repetición dura menos de 30 s no hay snapshot final:
+              // se descarta todo el material, que pertenece al lag test.
+              snapshot: result.cutoffSnapshot || { matches: result.matches }
+            })
+            : { matches: result.matches, goalTimes: result.goalTimes || [] };
+          const leaguePositions = (result.positions || []).filter(frame => (
+            !lagTestCutoffTick || Number(frame.tick || 0) >= lagTestCutoffTick
+          ));
+          const buildCombinedReport = (targetParity, { group = leagueInfo.group, ends = matchEnds } = {}) => {
+            const combined = buildCombinedLeagueMatch({
+              matches: trimmedLeague.matches,
+              group,
+              goalTimes: trimmedLeague.goalTimes,
+              swaps: leagueInfo.scoreSwaps,
+              targetParity,
+              matchEnds: ends,
+              finalTeamByName
+            });
+            if (!combined) return null;
+            const combinedAnalysis = {
+              ...result,
+              goalTimes: combined.goalTimes,
+              positions: leaguePositions
+            };
+            const report = normalizeMatch(combined.match, selectedIndex, combinedAnalysis, req.file.originalname, {
+              teamOverride: combined.teamByName,
+              viewerNames: recorder.data.names
+            });
+            applyTeamIdentity(report, teamIdentity);
+            report.match.mode = 'league';
+            report.match.leagueCombined = group.length > 1;
+            report.match.lagTest = skipFirst30s ? 'skipFirst30s' : 'countFirst30s';
+            if (fieldInfo) report.field = fieldInfo;
+            return report;
+          };
+          initialReport = buildCombinedReport(0);
+          // La vista alternativa solo se construye si hay algún swap. El
+          // informe principal siempre conserva el marcador original.
+          finalReport = (leagueInfo.swaps.length || leagueInfo.scoreSwaps.length)
+            ? buildCombinedReport(1)
+            : null;
+          // Si no hay swaps y el !rr abre el grupo, preparamos la vista que
+          // reinicia el marcador. La decisión de mostrarla se toma fuera del try.
+          if (rrResetEligible) {
+            rrResetReport = buildCombinedReport(0, {
+              group: [selectedIndex],
+              ends: [leagueInfo.groupEnd]
+            });
+          }
+        } catch (leagueError) {
+          console.warn('[VIVET Replay Engine] No se pudo combinar el partido de liga:', leagueError.message);
+        }
+        if (initialReport) {
+          reports[selectedIndex] = initialReport;
+          selected = initialReport;
+        }
+        selected.league = {
+          enabled: true,
+          events: leagueInfo.events,
+          commandCount: leagueInfo.events.length,
+          matchIndex: selectedIndex,
+          totalMatches: reports.length,
+          lagTest: skipFirst30s ? 'skipFirst30s' : 'countFirst30s',
+          group: leagueInfo.group,
+          reset: null
+        };
+        const swap = leagueInfo.resetSwap;
+        const resetMeta = {
+          enabled: true,
+          events: leagueInfo.events,
+          commandCount: leagueInfo.events.length,
+          matchIndex: selectedIndex,
+          totalMatches: reports.length,
+          lagTest: skipFirst30s ? 'skipFirst30s' : 'countFirst30s',
+          group: leagueInfo.group,
+          reset: null
+        };
+        const attachReset = (report, type, command, time) => {
+          report.league = type === 'rr'
+            ? { ...resetMeta, group: [selectedIndex], matchIndex: selectedIndex }
+            : { ...resetMeta };
+          report.leagueReset = {
+            fromTick: command.tick,
+            time: command.time || time || '',
+            author: command.author,
+            type,
+            target: command.target || ''
+          };
+          selected.league.reset = {
+            tick: command.tick,
+            time: command.time || time || '',
+            author: command.author,
+            command: type === 'rr' ? '!rr' : (command.command || '!swap'),
+            type,
+            target: command.target || '',
+            report
+          };
+        };
+        if (swap?.snapshot && finalReport) {
+          attachReset(finalReport, swap.type || 'swap', swap, swap.time);
+        } else if (rrResetEligible) {
+          // El !rr abre un fragmento nuevo: aceptar reinicia el marcador a 0-0
+          // y muestra solo lo jugado desde ese reinicio. Si hay un !swap en el
+          // mismo partido no se ofrece, para no tocar el cambio de marcadores.
+          if (rrResetReport) attachReset(rrResetReport, 'rr', leagueInfo.openingReset);
+        }
+      }
+      // El visor alinea los sonidos de gol con los eventos del informe. Si el
+      // lag test descartó los primeros 30 s, también se descartan esos goles
+      // para que el marcador del visor no empiece desfasado.
+      if (skipFirst30s) {
+        recorder.data.sounds = (recorder.data.sounds || []).filter(sound => (
+          Number(sound?.tick || 0) >= lagTestCutoffTick
+        ));
+      }
+      selected.match.mode = leagueMode ? 'league' : 'normal';
       const engineName = 'HaxBall Replay Analyzer / @hbra/replay-core';
       const fileInfo = { name: req.file.originalname, bytes: req.file.size, format: 'HBR2' };
       const analysisSummary = { statsVersion: result.statsVersion, ticks: result.ticks, simulateMs: Math.round(result.simulateMs || 0), eventCount: result.events };
@@ -327,7 +704,9 @@ app.post('/api/replays/analyze', (req, res) => {
           part: selected.match.part,
           goals: (selected.events || []).length,
           mvpName: selected.mvp?.name,
-          mvpRating: selected.mvp?.rating
+          mvpRating: selected.mvp?.rating,
+          leagueMode,
+          leagueEvents: selected.league?.commandCount || 0
         }, {
           report: selected,
           viewer: recorder.data,
@@ -359,7 +738,10 @@ app.post('/api/replays/analyze', (req, res) => {
         corrupt_replay: 'El archivo está dañado o no se pudo reconstruir.',
         replay_too_long: 'La repetición supera el límite de duración configurado.',
         replay_too_large: 'El archivo se expande demasiado al analizarse y supera el límite de memoria.',
-        not_a_replay: 'El archivo no es una repetición HBR2 válida.'
+        legacy_engine_unavailable: 'El lector de replays .hbr no está compilado en este servidor. Ejecuta "npm run setup:engine" (necesita un compilador C y zlib) para habilitarlo.',
+        legacy_timeout: 'El análisis del replay .hbr tardó demasiado. Prueba con un archivo más corto.',
+        legacy_replay_too_large: 'El replay .hbr es demasiado largo para reconstruir el visor en una sola página.',
+        not_a_replay: 'El archivo no es una repetición HBR2 o HBR válida.'
       };
       res.status(err.status || 422).json({ error: err.code || 'analysis_failed', message: messages[err.code] || err.message || 'No se pudo analizar la repetición.' });
     }
