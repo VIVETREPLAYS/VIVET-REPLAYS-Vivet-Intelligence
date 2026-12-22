@@ -57,6 +57,28 @@ const upload = multer({
   }
 });
 
+// Render dispone de 512 MB: un solo análisis a la vez evita que dos análisis
+// simultáneos agoten la memoria. El slot se libera al terminar la respuesta.
+let analysisInFlight = false;
+function reserveAnalysisSlot(_req, res, next) {
+  if (analysisInFlight) {
+    return res.status(503).json({
+      error: 'server_busy',
+      message: 'Servidor ocupado analizando otro partido, intenta de nuevo en 5 segundos'
+    });
+  }
+  analysisInFlight = true;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    analysisInFlight = false;
+  };
+  res.once('finish', release);
+  res.once('close', release);
+  next();
+}
+
 let enginePromise;
 async function getEngine() {
   if (!existsSync(engineEntry)) {
@@ -455,7 +477,7 @@ async function buildLegacyResponse(req, parsed, teamIdentity, simulateMs) {
 
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'VIVET Replay Engine', engineInstalled: existsSync(engineEntry) }));
-app.post('/api/replays/analyze', (req, res) => {
+app.post('/api/replays/analyze', reserveAnalysisSlot, (req, res) => {
   upload.single('file')(req, res, async error => {
     if (error) return res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ error: 'upload_error', message: error.message });
     try {
