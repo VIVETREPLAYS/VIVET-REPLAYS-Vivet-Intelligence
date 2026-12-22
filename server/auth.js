@@ -1,4 +1,4 @@
-import { syncFileToSupabase, deleteFileFromSupabase } from "./supabaseSync.js";
+import { syncFileToSupabase, deleteFileFromSupabase, downloadMatchIfMissing } from "./supabaseSync.js";
 import crypto from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';

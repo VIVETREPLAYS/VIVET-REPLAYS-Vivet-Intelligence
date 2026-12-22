@@ -9,33 +9,33 @@ export const supabase = url && key ? createClient(url, key) : null;
 
 export async function restoreFromSupabase(dataDir) {
   if (!supabase) return;
-  console.log('[Supabase] Restaurando datos...');
+  console.log('[Supabase] Restaurando cuentas y ajustes...');
   await fs.mkdir(dataDir, { recursive: true });
 
-  // 1. Restaurar archivos JSON y llaves desde la tabla
   const { data: rows } = await supabase.from('vivet_files').select('*');
   for (const row of rows || []) {
     const fullPath = path.join(dataDir, row.file_path);
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
     await fs.writeFile(fullPath, row.content, { mode: 0o600 });
   }
+  console.log('[Supabase] Cuentas listas.');
+}
 
-  // 2. Restaurar partidos comprimidos (.json.gz) desde Storage
-  const { data: folders } = await supabase.storage.from('replays').list('', { limit: 1000 });
-  for (const folder of folders || []) {
-    if (!folder.name || folder.id) continue;
-    const { data: files } = await supabase.storage.from('replays').list(folder.name, { limit: 1000 });
-    for (const file of files || []) {
-      const relPath = `${folder.name}/${file.name}`;
-      const { data: blob } = await supabase.storage.from('replays').download(relPath);
+export async function downloadMatchIfMissing(dataDir, fullPath) {
+  if (!supabase) return;
+  try {
+    await fs.access(fullPath);
+  } catch {
+    const rel = path.relative(dataDir, fullPath).replace(/\\/g, '/');
+    if (rel.startsWith('matches/') && rel.endsWith('.json.gz')) {
+      const storagePath = rel.replace(/^matches\//, '');
+      const { data: blob } = await supabase.storage.from('replays').download(storagePath);
       if (blob) {
-        const fullPath = path.join(dataDir, 'matches', relPath);
         await fs.mkdir(path.dirname(fullPath), { recursive: true });
         await fs.writeFile(fullPath, Buffer.from(await blob.arrayBuffer()), { mode: 0o600 });
       }
     }
   }
-  console.log('[Supabase] Datos listos.');
 }
 
 export async function syncFileToSupabase(dataDir, targetPath) {

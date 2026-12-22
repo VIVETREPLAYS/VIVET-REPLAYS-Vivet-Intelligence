@@ -18,4 +18,4 @@ USER node
 EXPOSE 3000
 VOLUME ["/app/data"]
 
-CMD ["node", "server/server.js"]
+CMD ["node", "--max-old-space-size=400", "server/server.js"]
