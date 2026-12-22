@@ -293,20 +293,14 @@ app.post('/api/replays/analyze', (req, res) => {
       if (teamIdentity.invalidLogo) {
         return res.status(400).json({ error: 'invalid_team_logo', message: 'La imagen de equipo no es válida. Usa PNG, JPG o WebP de menos de 160 KB.' });
       }
-      if (!global.__vivetQueue) global.__vivetQueue = Promise.resolve();
-   let releaseQueue;
-   const prev = global.__vivetQueue;
-   global.__vivetQueue = new Promise(r => { releaseQueue = r; });
-   await prev;
-   try {
-   const { analyzeReplay } = await getEngine();
+      const { analyzeReplay } = await getEngine();
       const recorder = createRecorder();
       const result = analyzeReplay(bytes, {
         collectors: [recorder],
         positionsEvery: 60,
         collectPlayerPos: false,
-        maxTicks: 2 * 60 * 60 * 60,
-        maxInflatedBytes: 18 * 1024 * 1024
+        maxTicks: 12 * 60 * 60 * 60,
+        maxInflatedBytes: 64 * 1024 * 1024
       });
       if (!Array.isArray(result.matches) || !result.matches.length) {
         return res.status(422).json({ error: 'no_matches', message: 'La repetición se pudo leer, pero no contiene partidos completos que el analizador reconozca.' });
@@ -358,7 +352,6 @@ app.post('/api/replays/analyze', (req, res) => {
         totalMatches: reports.length,
         analysis: analysisSummary
       });
-    } finally { releaseQueue(); if (global.gc) global.gc(); }
     } catch (err) {
       console.error('[VIVET Replay Engine]', err);
       const messages = {
