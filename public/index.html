@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050d19">
+  <title>VIVET REPLAYS | Inteligencia de repeticiones</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <script src="/theme-init.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+
+  <div class="community-strip">
+    <a class="community-link" href="https://discord.gg/3rCghPgWbA" target="_blank" rel="noopener noreferrer">
+      <svg class="community-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.078.037c-.211.375-.445.865-.609 1.25a18.27 18.27 0 0 0-5.487 0c-.163-.393-.406-.874-.618-1.25a.077.077 0 0 0-.078-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.028C.533 9.046-.319 13.58.099 18.058a.082.082 0 0 0 .031.056c2.053 1.508 4.042 2.423 5.993 3.03a.078.078 0 0 0 .084-.028c.462-.63.873-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 12.68 12.68 0 0 1-1.873-.892.077.077 0 0 1-.007-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .077-.011c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.197.373.292a.077.077 0 0 1-.007.127 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.363 1.225 1.993a.076.076 0 0 0 .084.029c1.961-.607 3.95-1.522 6.002-3.03a.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.029ZM8.02 15.331c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.211 0 2.176 1.095 2.157 2.419 0 1.333-.956 2.419-2.157 2.419Zm7.975 0c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.419 0 1.333-.946 2.419-2.157 2.419Z"/></svg>
+      <span data-i18n="community.join">¡ÚNETE A NUESTRO SERVIDOR!</span>
+      <span class="community-arrow" aria-hidden="true">↗</span>
+    </a>
+  </div>
+
+  <header class="topbar">
+    <a class="brand" href="#top">
+      <span class="brand-mark">V</span>
+      <span><b>VIVET</b><small>REPLAYS</small></span>
+    </a>
+
+    <div class="top-status"><i></i> <span data-i18n="top.status">VIVET INTELLIGENCE</span></div>
+
+    <nav class="top-nav" aria-label="Navegación principal" data-i18n-aria-label="nav.label">
+      <a class="top-nav-link active" href="#top" data-i18n="nav.home">INICIO</a>
+      <a class="top-nav-link" href="#analyzer" data-i18n="nav.analyze">ANALIZAR</a>
+      <a class="top-nav-link" href="#myMatches" data-i18n="nav.replays">REPLAYS</a>
+    </nav>
+
+    <a class="share-home-btn" href="/"><span aria-hidden="true">↗</span> <span data-i18n="share.home">ENTRAR A VIVET REPLAYS</span></a>
+
+    <div class="account-area">
+      <label class="language-picker">
+        <span class="sr-only" data-i18n="lang.label">Idioma de la página</span>
+        <select id="languageSelect" data-i18n-aria-label="lang.label" aria-label="Idioma de la página">
+          <option value="es">ES</option>
+          <option value="en">EN</option>
+          <option value="pt">PT</option>
+        </select>
+      </label>
+      <button id="themeToggle" class="theme-toggle" type="button" aria-label="Cambiar a modo claro" title="Cambiar a modo claro">
+        <svg class="theme-icon theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+      <button id="accountBtn" class="account-button" type="button" data-i18n="account.login">ACCEDER</button>
+      <div id="accountUser" class="account-user hidden" aria-label="Tu cuenta" data-i18n-aria-label="account.yourAccount">
+        <span class="account-avatar" id="accountAvatar" aria-hidden="true">V</span>
+        <span class="account-meta">
+          <small data-i18n="account.member">MIEMBRO VIVET</small>
+          <b id="accountUsername"></b>
+        </span>
+        <button id="logoutBtn" type="button" data-i18n="account.logout">SALIR</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-copy">
+        <h1 data-i18n-html="hero.title">EL JUEGO.<br><em>REDEFINIDO.</em></h1>
+        <p data-i18n="hero.description">Convierte tus repeticiones HaxBall en informes, estadísticas y rendimiento individual.</p>
+        <a class="primary-link" href="#analyzer"><span data-i18n="hero.cta">ABRIR ANALIZADOR</span> <span>↗</span></a>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit orbit-one"></div>
+        <div class="orbit orbit-two"></div>
+        <div class="pitch">
+          <div class="pitch-mid"></div>
+          <div class="pitch-circle"></div>
+          <div class="pitch-box left"></div>
+          <div class="pitch-box right"></div>
+          <i class="dot d1"></i><i class="dot d2"></i>
+          <i class="dot d3"></i><i class="dot d4"></i>
+          <i class="ball"></i>
+        </div>
+        <div class="art-label label-top"><span data-i18n="art.engine">VIVET / ENGINE</span> <b>● <span data-i18n="art.online">EN LÍNEA</span></b></div>
+        <div class="art-label label-bottom"><span data-i18n="art.matchData">DATOS DEL PARTIDO</span> <strong>01—90</strong></div>
+      </div>
+    </section>
+
+    <section class="my-matches" id="myMatches">
+      <div class="matches-frame">
+        <span class="matches-corner tl" aria-hidden="true"></span>
+        <span class="matches-corner tr" aria-hidden="true"></span>
+        <span class="matches-corner bl" aria-hidden="true"></span>
+        <span class="matches-corner br" aria-hidden="true"></span>
+        <div class="matches-orbit" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="section-head matches-head">
+          <div class="eyebrow" data-i18n="matches.eyebrow">VIVET ARCHIVE / TU HISTORIAL</div>
+          <h2 data-i18n-html="matches.title">MIS <em>PARTIDOS</em></h2>
+          <p id="matchesSubtitle">Inicia sesión para guardar y ver los partidos que analices.</p>
+        </div>
+        <div id="matchesContent" class="matches-content" aria-live="polite"></div>
+      </div>
+    </section>
+
+
+    <section class="feature-showcase" id="features" aria-labelledby="featuresTitle">
+      <div class="feature-shell">
+        <header class="feature-heading">
+          <div class="eyebrow" data-i18n="features.eyebrow">VIVET INTELLIGENCE / TODO LO QUE HAY DENTRO</div>
+          <h2 id="featuresTitle" data-i18n-html="features.title">¿QUÉ CONTIENE <em>VIVET INTELLIGENCE REPLAY</em>?</h2>
+          <p class="feature-tagline" data-i18n="features.tagline">LA MEJOR PÁGINA DE REPLAYS QUE VERÁS EN TU VIDA</p>
+          <p class="feature-lead" data-i18n="features.lead">No es solo un reproductor de HaxBall: es un laboratorio completo para revivir cada partido, entender cada jugada y sentir cada gol como si estuvieras en la cancha. Aquí tienes todo lo que lo hace único.</p>
+        </header>
+
+        <div class="feature-pulse" role="list">
+          <div role="listitem"><strong>HBR2</strong><span data-i18n="features.pulse.file">FORMATO HBR2</span></div>
+          <div role="listitem"><strong>3D</strong><span data-i18n="features.pulse.depth">ESTÉTICA Y PROFUNDIDAD</span></div>
+          <div role="listitem"><strong>3</strong><span data-i18n="features.pulse.cameras">CÁMARAS</span></div>
+          <div role="listitem"><strong>2</strong><span data-i18n="features.pulse.modes">MODOS</span></div>
+          <div role="listitem"><strong>MVP</strong><span data-i18n="features.pulse.mvp">STATS + MVP</span></div>
+          <div role="listitem"><strong>ES·EN·PT</strong><span data-i18n="features.pulse.languages">IDIOMAS</span></div>
+        </div>
+
+        <div class="feature-compare">
+          <article class="feature-panel feature-panel-advanced" aria-labelledby="featuresAdvancedTitle">
+            <header class="feature-panel-head">
+              <div class="feature-panel-meta">
+                <span class="feature-badge" data-i18n="features.advanced.badge">EXCLUSIVO / SOLO AVANZADO</span>
+                <span class="feature-number" aria-hidden="true">01</span>
+              </div>
+              <h3 id="featuresAdvancedTitle" data-i18n-html="features.advanced.title">REPLAYS <em>MODO TÁCTICA AVANZADA</em></h3>
+              <p data-i18n="features.advanced.subtitle">Una capa visual completa sobre tu repetición: el partido se juega igual, pero se siente como una final transmitida para ti.</p>
+            </header>
+            <ol class="feature-list">
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">01</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.advanced.item1.title">Render táctico VIVET</b>
+                  <p data-i18n="features.advanced.item1.text">Césped, tribunas, luces, vallas publicitarias, sombras y atmósfera de estadio. Todo se dibuja respetando la geometría real del mapa.</p>
+                </div>
+              </li>
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">02</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.advanced.item2.title">Perímetro del mapa nítido</b>
+                  <p data-i18n="features.advanced.item2.text">El modo avanzado cubre toda la zona de juego real del mapa y marca su contorno con una línea nítida, para que los jugadores siempre se vean dentro de la cancha.</p>
+                </div>
+              </li>
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">03</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.advanced.item3.title">Celebración de gol</b>
+                  <p data-i18n="features.advanced.item3.text">Banner animado, flash de cancha, marcador vivo y pulso visual para que cada gol se sienta en grande.</p>
+                </div>
+              </li>
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">04</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.advanced.item4.title">Diseño 3D exclusivo</b>
+                  <p data-i18n="features.advanced.item4.text">Navegación con relieve, paneles con profundidad, luces y sombras que crean una identidad visual que HaxBall no trae de fábrica.</p>
+                </div>
+              </li>
+            </ol>
+            <p class="feature-panel-foot" data-i18n="features.advanced.foot">DISEÑOS EXCLUSIVOS · SOLO AVANZADO</p>
+          </article>
+
+          <article class="feature-panel feature-panel-original" aria-labelledby="featuresOriginalTitle">
+            <header class="feature-panel-head">
+              <div class="feature-panel-meta">
+                <span class="feature-badge" data-i18n="features.original.badge">MODO ORIGINAL</span>
+                <span class="feature-number" aria-hidden="true">02</span>
+              </div>
+              <h3 id="featuresOriginalTitle" data-i18n-html="features.original.title">ORIGINAL <em>HAXBALL</em></h3>
+              <p data-i18n="features.original.subtitle">El HaxBall de siempre, tal cual. Ideal para comparar una jugada sin ninguna capa de diseño añadida.</p>
+            </header>
+            <ol class="feature-list">
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">01</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.original.item1.title">Mapa fiel al original</b>
+                  <p data-i18n="features.original.item1.text">Se conservan la geometría real, las texturas, los colores y las líneas del HaxBall original, con sus proporciones exactas.</p>
+                </div>
+              </li>
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">02</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.original.item2.title">Sonido clásico</b>
+                  <p data-i18n="features.original.item2.text">Se mantiene el sonido original del gol, sin sonidos añadidos, celebración animada ni luces de estadio.</p>
+                </div>
+              </li>
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">03</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.original.item3.title">Vista pura del partido</b>
+                  <p data-i18n="features.original.item3.text">Sin césped, tribunas, vallas ni adornos VIVET. Puedes ver la repetición tal como se juega en HaxBall.</p>
+                </div>
+              </li>
+              <li class="feature-list-item">
+                <span class="feature-item-index" aria-hidden="true">04</span>
+                <div class="feature-item-copy">
+                  <b data-i18n="features.original.item4.title">Los mismos controles</b>
+                  <p data-i18n="features.original.item4.text">Cambia entre las 3 cámaras, ajusta la velocidad, usa la línea de tiempo y abre el chat del partido. El modo original sigue siendo totalmente navegable.</p>
+                </div>
+              </li>
+            </ol>
+            <p class="feature-panel-foot" data-i18n="features.original.foot">HAXBALL ORIGINAL · SIN DISEÑO EXCLUSIVO</p>
+          </article>
+        </div>
+
+        <div class="feature-more">
+          <div class="feature-more-head">
+            <div>
+              <div class="panel-kicker" data-i18n="features.more.kicker">VIVET INTELLIGENCE / MÁS ALLÁ DEL VISOR</div>
+              <h3 data-i18n-html="features.more.title">TODO LO QUE HAY <em>DENTRO</em></h3>
+            </div>
+            <p data-i18n="features.more.text">Esto es todo lo que VIVET Intelligence Replay pone a tu disposición cuando subes una repetición. No tienes que instalar nada: abres, exploras y entiendes el partido.</p>
+          </div>
+
+          <div class="feature-grid">
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">01</span>
+              <h4 data-i18n="features.more.card1.title">REPLAYS HBR2</h4>
+              <p data-i18n="features.more.card1.text">Sube tu archivo .hbr2 y el motor lo convierte en un informe completo con visor de jugadas.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">02</span>
+              <h4 data-i18n="features.more.card2.title">ANÁLISIS DEL PARTIDO</h4>
+              <p data-i18n="features.more.card2.text">Marcador, estadísticas de equipo, jugadores destacados, puntuación, MVP y eventos del partido en un solo informe.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">03</span>
+              <h4 data-i18n="features.more.card3.title">3 CÁMARAS</h4>
+              <p data-i18n="features.more.card3.text">Vista completa, acercamiento táctico y seguimiento del balón. Funcionan en los mapas de todos los tamaños, también en el modo original.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">04</span>
+              <h4 data-i18n="features.more.card4.title">ESTÉTICA 3D</h4>
+              <p data-i18n="features.more.card4.text">Un lenguaje visual con relieve, perspectiva, luces y profundidad que convierte la interfaz en parte del espectáculo.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">05</span>
+              <h4 data-i18n="features.more.card5.title">ARCHIVO PERSONAL</h4>
+              <p data-i18n="features.more.card5.text">Guarda tus partidos en tu cuenta, vuelve a abrirlos cuando quieras y quítalos de tu historial cuando ya no los necesites.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">06</span>
+              <h4 data-i18n="features.more.card6.title">ENLACES PÚBLICOS</h4>
+              <p data-i18n="features.more.card6.text">Crea un enlace para compartir la repetición con tarjeta VIVET y deja que cualquiera la vea desde el navegador.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">07</span>
+              <h4 data-i18n="features.more.card7.title">CHAT + TIMELINE</h4>
+              <p data-i18n="features.more.card7.text">Lee el chat del partido, filtra por jugador, salta a cada gol y controla la velocidad de reproducción.</p>
+            </article>
+            <article class="feature-card">
+              <span class="feature-card-number" aria-hidden="true">08</span>
+              <h4 data-i18n="features.more.card8.title">A TU MANERA</h4>
+              <p data-i18n="features.more.card8.text">Interfaz en español, inglés o portugués, tema claro u oscuro, sonido silenciable y atajos para moverte por la repetición.</p>
+            </article>
+          </div>
+        </div>
+
+        <div class="feature-cta">
+          <div class="feature-cta-copy">
+            <span class="panel-kicker" data-i18n="features.cta.kicker">¿LISTO PARA VERLO?</span>
+            <strong data-i18n="features.cta.title">Sube tu repetición y descubre el partido como nunca.</strong>
+          </div>
+          <a class="primary-link feature-cta-link" href="#analyzer">
+            <span data-i18n="features.cta.button">ANALIZAR MI REPLAY</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="analyzer" id="analyzer">
+      <div class="section-head analyzer-head">
+        <div class="eyebrow" data-i18n="analyzer.eyebrow">01 / LABORATORIO DE ANÁLISIS</div>
+        <h2 data-i18n-html="analyzer.title">ANALIZA TU <em>REPETICIÓN</em></h2>
+        <p data-i18n="analyzer.description">Importa un replay HBR2 y deja que el motor convierta cada jugada en datos, estadísticas y un visor para revivir el partido.</p>
+        <div class="analyzer-steps" aria-hidden="true">
+          <span data-i18n-html="analyzer.step1"><b>01</b> IMPORTA</span>
+          <i></i>
+          <span data-i18n-html="analyzer.step2"><b>02</b> ANALIZA</span>
+          <i></i>
+          <span data-i18n-html="analyzer.step3"><b>03</b> REVIVE</span>
+        </div>
+      </div>
+
+      <div class="analyzer-frame">
+        <div class="analyzer-grid">
+          <div class="import-column">
+            <label class="dropzone" id="dropzone" for="replayFile">
+              <input id="replayFile" type="file" accept=".hbr2">
+              <span class="drop-icon" aria-hidden="true"></span>
+              <span class="drop-title" id="dropzoneTitle" data-i18n-html="drop.title">ARRASTRA TU <b>HBR2</b> AQUÍ</span>
+              <span class="drop-copy" id="dropzoneCopy" data-i18n="drop.copy">o haz clic para buscar en tu ordenador</span>
+              <span class="file-name" id="fileName" data-i18n="drop.hint">ARCHIVO HBR2 · MÁX. 20 MB</span>
+            </label>
+
+            <div class="file-card hidden" id="fileCard">
+              <span class="file-badge" aria-hidden="true">HBR2</span>
+              <span class="file-info">
+                <b id="fileCardName"></b>
+                <small id="fileCardMeta"></small>
+              </span>
+              <button class="file-clear" id="clearFile" type="button" aria-label="Quitar archivo" data-i18n-aria-label="drop.remove">×</button>
+            </div>
+
+            <div class="import-hints">
+              <span><i></i> <span data-i18n="drop.format">FORMATO HBR2</span></span>
+              <span><i></i> <span data-i18n="drop.size">HASTA 20 MB</span></span>
+              <span><i></i> <span data-i18n="drop.matches">VARIOS PARTIDOS</span></span>
+            </div>
+          </div>
+
+          <div class="action-panel">
+            <div class="panel-kicker" data-i18n="panel.kicker">VIVET REPLAY ENGINE</div>
+            <div class="panel-emblem" aria-hidden="true">◈</div>
+            <h3 data-i18n-html="panel.title">LISTO PARA<br><em>ANALIZAR</em></h3>
+            <p id="actionCopy">El motor procesará los datos reales de la repetición.</p>
+            <ul class="action-checks">
+              <li data-i18n="panel.check.timeline">Marcador, goles y timeline</li>
+              <li data-i18n="panel.check.stats">MVP y estadísticas por jugador</li>
+              <li data-i18n="panel.check.viewer">Visor animado del partido</li>
+            </ul>
+            <button id="reviewBtn" class="primary-button" disabled><span data-i18n="analyze.button">ANALIZAR REPETICIÓN</span> <span>↗</span></button>
+            <div class="error-message" id="errorMessage" role="alert"></div>
+          </div>
+        </div>
+
+        <div class="team-customizer hidden" id="teamCustomizer">
+          <div class="team-customizer-head">
+            <div>
+              <div class="panel-kicker" data-i18n="team.kicker">IDENTIDAD DEL PARTIDO</div>
+              <h3 data-i18n="team.title">PERSONALIZA LOS EQUIPOS</h3>
+              <p data-i18n="team.description">Opcional: ponle nombre y foto a cada equipo antes de analizar. Se guardarán con el partido.</p>
+            </div>
+            <span class="team-optional" data-i18n="team.optional">OPCIONAL</span>
+          </div>
+
+          <div class="team-customizer-grid">
+            <div class="team-editor red">
+              <span class="team-side-tag" data-i18n="team.redSide">EQUIPO RED</span>
+              <div class="team-logo-area">
+                <span class="team-field-label" data-i18n="team.logo">FOTO DEL EQUIPO</span>
+                <div class="team-logo-controls">
+                  <label class="team-logo-picker" for="redLogoInput" title="Foto del equipo" data-i18n-title="team.logo">
+                    <input id="redLogoInput" type="file" accept="image/png,image/jpeg,image/webp">
+                    <img id="redLogoPreview" class="team-logo-preview hidden" alt="">
+                    <span class="team-logo-plus" aria-hidden="true">+</span>
+                  </label>
+                  <div class="team-logo-copy">
+                    <small data-i18n="team.logoHint">PNG, JPG o WebP · se recorta en cuadrado</small>
+                    <button class="team-logo-remove hidden" id="redLogoRemove" type="button" data-i18n="team.removePhoto">Quitar foto</button>
+                  </div>
+                </div>
+              </div>
+              <label class="team-field" for="redTeamName">
+                <span class="team-field-label" data-i18n="team.redLabel">NOMBRE DEL EQUIPO RED</span>
+                <input id="redTeamName" type="text" maxlength="28" autocomplete="off" placeholder="EQUIPO ROJO" data-i18n-placeholder="team.redPlaceholder">
+              </label>
+            </div>
+
+            <div class="team-editor blue">
+              <span class="team-side-tag" data-i18n="team.blueSide">EQUIPO BLUE</span>
+              <div class="team-logo-area">
+                <span class="team-field-label" data-i18n="team.logo">FOTO DEL EQUIPO</span>
+                <div class="team-logo-controls">
+                  <label class="team-logo-picker" for="blueLogoInput" title="Foto del equipo" data-i18n-title="team.logo">
+                    <input id="blueLogoInput" type="file" accept="image/png,image/jpeg,image/webp">
+                    <img id="blueLogoPreview" class="team-logo-preview hidden" alt="">
+                    <span class="team-logo-plus" aria-hidden="true">+</span>
+                  </label>
+                  <div class="team-logo-copy">
+                    <small data-i18n="team.logoHint">PNG, JPG o WebP · se recorta en cuadrado</small>
+                    <button class="team-logo-remove hidden" id="blueLogoRemove" type="button" data-i18n="team.removePhoto">Quitar foto</button>
+                  </div>
+                </div>
+              </div>
+              <label class="team-field" for="blueTeamName">
+                <span class="team-field-label" data-i18n="team.blueLabel">NOMBRE DEL EQUIPO BLUE</span>
+                <input id="blueTeamName" type="text" maxlength="28" autocomplete="off" placeholder="EQUIPO AZUL" data-i18n-placeholder="team.bluePlaceholder">
+              </label>
+            </div>
+          </div>
+          <div class="team-customizer-error" id="teamCustomizerError" role="alert"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="report hidden" id="report">
+      <div class="saved-replay-bar hidden" id="savedReplayBar">
+        <span class="saved-tag" data-i18n="report.savedTag">REPETICIÓN GUARDADA</span>
+        <b id="savedReplayName"></b>
+        <button id="savedShareBtn" class="saved-share" type="button" title="Copiar enlace público" data-i18n-title="matches.share.tooltip">
+          <span aria-hidden="true">⧉</span>
+          <span data-i18n="matches.share">COMPARTIR</span>
+        </button>
+        <span id="savedShareStatus" class="saved-share-status" role="status"></span>
+        <a href="#myMatches">← <span data-i18n="report.back">VOLVER A MIS PARTIDOS</span></a>
+      </div>
+      <div class="section-head">
+        <div class="eyebrow" data-i18n="report.eyebrow">02 / INFORME DEL PARTIDO</div>
+        <h2 data-i18n-html="report.title">INFORME DEL <em>PARTIDO</em></h2>
+        <p id="reportMeta">Análisis completado</p>
+      </div>
+
+      <div class="viewer hidden" id="viewer">
+        <div class="viewer-mode-bar">
+          <span class="viewer-mode-label" data-i18n="viewer.modeLabel">Modo de visualización</span>
+          <div class="viewer-mode-switch" role="group" aria-label="Modo de visualización" data-i18n-aria-label="viewer.modeLabel">
+            <button id="viewerModeAdvanced" class="active" type="button" data-view-mode="advanced" data-i18n="viewer.modeAdvanced">AVANZADA</button>
+            <button id="viewerModeOriginal" type="button" data-view-mode="original" data-i18n="viewer.modeOriginal">ORIGINAL</button>
+          </div>
+          <span class="viewer-mode-note" id="viewerModeNote" data-i18n="viewer.noteAdvanced">VISOR VIVET · CÁMARA TÁCTICA</span>
+        </div>
+        <div class="viewer-view-bar">
+          <div class="viewer-view-group" role="group" aria-label="Cámara" data-i18n-aria-label="viewer.cameraAria">
+            <span class="viewer-view-label" data-i18n="viewer.camera">CÁMARA</span>
+            <button type="button" class="viewer-view-btn active" data-view-cam="1" aria-pressed="true">1</button>
+            <button type="button" class="viewer-view-btn" data-view-cam="2" aria-pressed="false">2</button>
+            <button type="button" class="viewer-view-btn" data-view-cam="3" aria-pressed="false">3</button>
+          </div>
+        </div>
+        <div class="viewer-stage" id="viewerStage">
+          <canvas id="pitchCanvas" aria-label="Repetición animada del partido" data-i18n-aria-label="viewer.canvasAria"></canvas>
+          <div class="viewer-hud viewer-scoreboard" id="viewerScoreboard" aria-live="off">
+            <div class="hud-team hud-red">
+              <img class="hud-logo hidden" id="hudRedLogo" alt="">
+              <small id="hudRedName">EQUIPO ROJO</small>
+              <b id="hudRedScore">0</b>
+            </div>
+            <div class="hud-clock" id="hudClock">0:00</div>
+            <div class="hud-team hud-blue">
+              <b id="hudBlueScore">0</b>
+              <small id="hudBlueName">EQUIPO AZUL</small>
+              <img class="hud-logo hidden" id="hudBlueLogo" alt="">
+            </div>
+          </div>
+          <div class="viewer-goal" id="viewerGoal" aria-live="polite">
+            <span data-i18n="viewer.goal">¡GOL!</span><b id="viewerGoalTeam">EQUIPO</b><small id="viewerGoalDetail"></small>
+          </div>
+          <button class="viewer-audio-hint" id="viewerAudioHint" type="button" data-i18n="viewer.audioHint">TOCA PARA ACTIVAR EL SONIDO</button>
+          <div class="viewer-tip" id="viewerTip" data-i18n="viewer.tip">ESPACIO: pausar · M: silenciar</div>
+        </div>
+        <div class="viewer-chat-panel">
+          <div class="viewer-chat-head">
+            <span class="viewer-chat-title" data-i18n="viewer.chatTitle">CHAT DEL PARTIDO</span>
+            <div class="viewer-chat-filters" role="group" aria-label="Filtrar mensajes del chat" data-i18n-aria-label="viewer.chatFilterAria">
+              <button class="active" type="button" data-chat-filter="all" data-i18n="viewer.chatAll">Todos</button>
+              <button type="button" data-chat-filter="players" data-i18n="viewer.chatPlayers">Jugadores</button>
+            </div>
+            <span class="viewer-chat-count" id="viewerChatCount" aria-hidden="true">0</span>
+          </div>
+          <div id="viewerChat" class="viewer-chat" role="log" aria-live="off" aria-label="Chat del partido" data-i18n-aria-label="viewer.chatAria"></div>
+        </div>
+        <div class="viewer-bar">
+          <button id="viewerPlay" type="button" aria-label="Pausar repetición" data-i18n-aria-label="viewer.pauseAria">Pausar</button>
+          <span id="viewerTime">0:00</span>
+          <div class="viewer-seek-wrap">
+            <div id="viewerGoalTrack" class="viewer-goal-track"></div>
+            <input id="viewerSeek" type="range" min="0" value="0" aria-label="Posición del partido" data-i18n-aria-label="viewer.seekAria">
+          </div>
+          <select id="viewerSpeed" aria-label="Velocidad" data-i18n-aria-label="viewer.speedAria">
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+            <option value="2">2x</option>
+            <option value="4">4x</option>
+          </select>
+          <button id="viewerMute" type="button" aria-pressed="false" aria-label="Silenciar partido" data-i18n-aria-label="viewer.muteAria">SILENCIAR PARTIDO</button>
+        </div>
+      </div>
+
+      <div class="scoreboard">
+        <div class="scoreboard-team red">
+          <img class="scoreboard-logo hidden" id="redScoreLogo" alt="">
+          <small id="redTeamLabel">EQUIPO ROJO</small>
+          <strong id="redScore">0</strong>
+        </div>
+        <span>VS</span>
+        <div class="scoreboard-team blue">
+          <img class="scoreboard-logo hidden" id="blueScoreLogo" alt="">
+          <small id="blueTeamLabel">EQUIPO AZUL</small>
+          <strong id="blueScore">0</strong>
+        </div>
+      </div>
+
+      <div class="mvp">
+        <span>✦</span>
+        <div>
+          <small data-i18n="mvp.kicker">JUGADOR DEL PARTIDO</small>
+          <b id="mvpName">—</b>
+          <p id="mvpDetail">—</p>
+        </div>
+        <strong id="mvpRating">—</strong>
+      </div>
+
+      <div class="report-columns">
+        <div class="report-column report-column-main">
+          <article class="report-card team-stats">
+            <div class="panel-kicker" data-i18n="report.teamKicker">RENDIMIENTO DE EQUIPO</div>
+            <h3 data-i18n="report.teamTitle">ESTADÍSTICAS DE EQUIPO</h3>
+            <div id="teamStats"></div>
+          </article>
+          <article class="report-card events">
+            <div class="panel-kicker" data-i18n="report.eventsKicker">LÍNEA DE TIEMPO DEL PARTIDO</div>
+            <h3 data-i18n="report.eventsTitle">GOLES DEL PARTIDO</h3>
+            <div id="matchEvents"></div>
+          </article>
+        </div>
+        <div class="report-column report-column-side">
+          <article class="report-card player-stats">
+            <div class="panel-kicker" data-i18n="report.playerKicker">RENDIMIENTO INDIVIDUAL</div>
+            <h3 data-i18n="report.playerTitle">JUGADORES DESTACADOS</h3>
+            <div id="playerStats"></div>
+          </article>
+        </div>
+      </div>
+
+      <button id="newAnalysisBtn" class="secondary-button"><span data-i18n="report.newAnalysis">ANALIZAR OTRO REPLAY</span> ↗</button>
+    </section>
+  </main>
+
+  <footer>
+    <span data-i18n="footer.rights">© 2026 VIVET REPLAYS</span>
+    <span data-i18n="footer.credit">POWERED BY VIVET DIGITAL NETWORK</span>
+  </footer>
+
+  <!-- LOGIN / REGISTER -->
+  <div id="authModal" class="auth-modal hidden">
+    <div class="auth-box">
+      <button id="closeAuth" class="auth-close" type="button" aria-label="Cerrar" data-i18n-aria-label="auth.close">×</button>
+
+      <div class="auth-brand">
+        <span class="brand-mark">V</span>
+        <span><b>VIVET</b><small data-i18n="auth.account">CUENTA DE REPLAYS</small></span>
+      </div>
+
+      <h2 id="authTitle">BIENVENIDO DE NUEVO</h2>
+      <p id="authSubtitle">Inicia sesión en tu cuenta.</p>
+
+      <div class="auth-tabs">
+        <button id="loginTab" class="active" type="button" data-i18n="auth.loginTab">INICIAR SESIÓN</button>
+        <button id="registerTab" type="button" data-i18n="auth.registerTab">CREAR CUENTA</button>
+      </div>
+
+      <form id="authForm">
+        <label for="authUsername" data-i18n="auth.usernameLabel">USUARIO</label>
+        <input id="authUsername" type="text" placeholder="Tu nombre de usuario" data-i18n-placeholder="auth.usernamePlaceholder" minlength="3" maxlength="24" autocomplete="username" required>
+
+        <label for="authPassword" data-i18n="auth.passwordLabel">CONTRASEÑA</label>
+        <input id="authPassword" type="password" placeholder="Tu contraseña" data-i18n-placeholder="auth.passwordPlaceholder" minlength="8" autocomplete="current-password" required>
+
+        <div id="confirmPasswordGroup" class="hidden">
+          <label for="authConfirmPassword" data-i18n="auth.confirmLabel">CONFIRMAR CONTRASEÑA</label>
+          <input id="authConfirmPassword" type="password" placeholder="Repite tu contraseña" data-i18n-placeholder="auth.confirmPlaceholder" minlength="8" autocomplete="new-password">
+        </div>
+
+        <p id="authMessage" class="auth-message"></p>
+
+        <button id="authSubmit" class="primary-button" type="submit">INICIAR SESIÓN</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="loading-screen hidden" id="loadingScreen" aria-live="polite" aria-label="Analizando replay" data-i18n-aria-label="loading.aria">
+    <div class="loading-brand">
+      <span class="brand-mark">V</span>
+      <span><b>VIVET</b><small>REPLAYS</small></span>
+    </div>
+    <div class="loading-ring"><i></i><b>V</b></div>
+    <h2 data-i18n-html="loading.title">ANALIZANDO <em>REPLAY</em></h2>
+    <div class="loading-line"><i id="loadingProgress"></i></div>
+    <div class="loading-percent" id="loadingPercent">00%</div>
+  </div>
+
+  <script src="/i18n.js"></script>
+  <script src="/viewer.js"></script>
+  <script src="/app.js"></script>
+  <script src="/auth.js"></script>
+  <script src="/matches.js"></script>
+</body>
+</html>

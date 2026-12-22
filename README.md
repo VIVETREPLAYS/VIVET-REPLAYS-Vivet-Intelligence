@@ -1,0 +1,105 @@
+# VIVET REPLAYS
+
+Proyecto web para analizar repeticiones HaxBall `.hbr2` con el motor open-source HaxBall Replay Analyzer (`@hbra/replay-core`). Incluye cuentas de usuario con registro, login, sesión persistente, logout, cambio de idioma, tema claro/oscuro, identidad personalizada de equipos y dos modos de visualización.
+
+## Requisitos
+- Node.js 20 o superior
+- Git (solo si el motor no está en `vendor/`)
+
+## Instalación local
+```bash
+npm install
+npm start
+```
+Abre http://localhost:3000
+
+El motor se incluye en `vendor/haxball-replay-analyzer`. Si falta, `npm install` lo descarga automáticamente (o ejecuta `npm run setup:engine`). Mantén la terminal abierta mientras utilizas la web.
+
+## Cuentas de usuario
+- Los usuarios se guardan en `data/users.json` y las contraseñas se almacenan cifradas con scrypt (nunca en texto plano).
+- **MIS PARTIDOS**: cada replay analizado con la sesión iniciada guarda automáticamente un resumen (archivo, marcador, MVP, duración y goles) en el historial de esa cuenta. Los análisis nuevos guardan además una copia comprimida del informe y del visor. Pulsa **VOLVER A VER ESTA REPETICIÓN** en cualquier tarjeta con repetición guardada para recargarla sin subir el archivo otra vez. Se conservan los últimos 50 partidos por usuario y solo el propio usuario puede verlos.
+- Las tarjetas antiguas que solo conservan el resumen muestran **Solo resumen · vuelve a analizarla para revivirla**. Vuelve a subir el archivo `.hbr2` para crear una tarjeta nueva con el visor completo.
+- En la esquina superior derecha de cada tarjeta hay una **×** para eliminar el partido. Pide confirmación y borra tanto el resumen como su repetición guardada; la acción no se puede deshacer.
+- La sesión usa una cookie firmada `HttpOnly` de 7 días; en producción lleva la marca `Secure`.
+- `data/` contiene información privada: no la subas a Git ni la compartas. Haz copias de seguridad de esa carpeta.
+- En local, las cuentas creadas solo existen en tu ordenador.
+
+## Idioma
+- El selector de la barra superior alterna entre **Español**, **English** y **Português**.
+- El idioma se guarda en `localStorage` (`vivet:language`), se aplica al instante y se recuerda en ese navegador. El español es el idioma por defecto.
+- Se traducen la interfaz, los mensajes de estado, las tarjetas de partido, el informe, el visor, el chat y la tarjeta de jugador. Los nombres personalizados de los equipos se conservan tal como los escribiste.
+
+## Tema y comunidad
+- **Tema claro/oscuro**: el botón de sol/luna está en la barra superior, junto al selector de idioma y al acceso de cuenta. El tema original (oscuro) es el predeterminado. El modo claro aclara la página con superficies azul grisáceo/crema, no blanco puro, y conserva el visor y la pantalla de carga con su apariencia original. La preferencia se guarda en `localStorage` (`vivet:theme`) y se aplica antes de pintar la página para evitar parpadeos; el icono muestra el modo al que se cambiará (sol en oscuro, luna en claro).
+- **Comunidad**: encima de la cabecera hay una franja pequeña con el enlace **¡ÚNETE A NUESTRO SERVIDOR!** a `https://discord.gg/3rCghPgWbA`; se abre en una pestaña nueva.
+
+## Navegación
+- La cabecera muestra el estado **VIVET INTELLIGENCE** junto a la marca y añade accesos directos 3D a **INICIO**, **ANALIZAR** y **REPLAYS**; la sección activa queda resaltada. El menú mantiene una separación extra respecto al bloque de idioma, tema y cuenta.
+- En pantallas estrechas la cabecera se reparte en varias filas según el espacio disponible. Los enlaces calculan la altura real de la cabecera para que el inicio de cada sección quede siempre visible debajo de ella.
+
+## Identidad de equipos
+- Antes de analizar una repetición, el bloque **IDENTIDAD DEL PARTIDO** permite poner un nombre opcional al equipo rojo y al equipo azul.
+- También puedes añadir una foto por equipo (PNG, JPG o WebP). La imagen se recorta en cuadrado en el navegador y se guarda con el partido; si no pones foto, se usa el escudo por defecto.
+- Los nombres y fotos aparecen en las tarjetas de **MIS PARTIDOS**, en el informe, en el marcador del visor y al volver a ver una repetición guardada.
+- Los límites son 28 caracteres por nombre y 160 KB por imagen ya optimizada; si una imagen no es válida, la app avisa y no analiza el archivo.
+
+## Visor, sonido y estadísticas
+- El visor reproduce la repetición sobre el campo con marcador y reloj sincronizados. Permite pausar, avanzar por la línea de tiempo, cambiar la velocidad y silenciar el partido.
+- **Dos modos de visualización**: elige entre **AVANZADA** (cámara táctica, efectos y etiquetas VIVET) y **ORIGINAL** (aspecto literal de una partida de HaxBall: fondo, color y texturas reales del mapa —césped o pista de hielo—, líneas, arcos, jugadores y balón con su estilo original, sin gradas, publicidad ni efectos VIVET). El fondo se reconstruye con los metadatos `bg` del mapa que guarda el grabador. Si una repetición antigua no incluye esos datos, la app intenta recuperar el fondo real a partir de otro análisis del mismo mapa; si no encuentra ninguna referencia, usa un fondo oscuro neutro en lugar de forzar césped. El modo se cambia desde el propio visor y se recuerda por navegador (`vivet:viewer-mode`); **Avanzada** es el modo por defecto.
+- **Cámara**: la cámara táctica tiene 3 niveles: **1** (vista completa), **2** (seguimiento 1.45×) y **3** (seguimiento 1.9×). Los niveles 2 y 3 solo se pueden usar en mapas **x5 o superiores**; en mapas **x4 o menores** el visor muestra un aviso, desactiva esos botones y mantiene la vista completa. La app reconoce el tamaño por el nombre del mapa (`xN`) o, en repeticiones antiguas sin nombre, por su anchura (≥ 900). La preferencia se recuerda en `localStorage`.
+- **Línea de tiempo con goles**: cada gol se marca con una línea roja o azul según el equipo; al pulsarla, la reproducción se coloca 2 segundos antes del gol para ver la jugada completa.
+- **Chat del partido**: los mensajes de jugadores se muestran en tarjetas con su color de equipo, avatar, rol, handle, dorsal, hora y texto. Los goles, pausas y avisos del sistema aparecen como filas compactas. Puedes filtrar entre **Todos** y **Jugadores**; las repeticiones antiguas también se siguen leyendo.
+- **Sonido**: incluye toques de balón, un gol con sonido tipo HaxBall y ambiente de grada, cargados desde `public/sounds`. El navegador exige una interacción para reproducir audio: pulsa **VOLVER A VER ESTA REPETICIÓN** o el aviso **TOCA PARA ACTIVAR EL SONIDO**.
+- El botón **MUTEAR PARTIDO** / **ACTIVAR SONIDO** silencia todo el partido y recuerda la preferencia en ese navegador (`localStorage`, sin afectar al historial de la cuenta).
+- **Compartir replay**: cada repetición guardada tiene un botón **COMPARTIR** (en la tarjeta de Mis Partidos y en la barra "Repetición guardada"). Copia un enlace público `/r/<token>` que muestra el informe y el visor sin necesidad de cuenta. El enlace lleva una tarjeta decorada para Discord/X (título con equipos y marcador, descripción con goles y MVP, imagen de marca `assets/vivet-share-card.png`). El token es aleatorio de 32 caracteres y puedes revocarlo con `DELETE /api/matches/:id/share` (o volviendo a compartir se conserva el mismo enlace). Nota: para que la tarjeta aparezca al pegar el link, la app debe estar publicada en internet (en `localhost` Discord no puede rastrear la página).
+
+- Cada gol muestra un cartel con el equipo, el marcador, el goleador y la asistencia; en propia puerta se indica expresamente. En el modo **ORIGINAL** ese cartel se oculta para mantener el aspecto clásico.
+- El informe incluye estadísticas de equipo, MVP, cronología de goles y hasta 16 jugadores destacados ordenados por índice de rendimiento. Si el partido tiene más jugadores, se muestra una nota con el total.
+- El índice de rendimiento es una fórmula propia de VIVET, no una puntuación oficial de HaxBall.
+
+## Publicar en internet
+
+La app necesita un servidor Node en ejecución (no vale como web estática). Sirven Render, Railway, Fly.io, un VPS con Nginx o cualquier hosting que ejecute Node 20.
+
+### Opción A: Buildpack del hosting (Render, Railway, Fly...)
+1. Sube el proyecto a un repositorio de GitHub (incluye `vendor/`; `node_modules/`, `data/` y `.env` quedan fuera por `.gitignore`).
+2. Crea el servicio con:
+   - Build command: `npm ci`
+   - Start command: `npm start`
+   - Node 20 o superior
+3. En las variables de entorno define:
+   - `NODE_ENV=production`
+   - `SESSION_SECRET=<cadena aleatoria de 32 o más caracteres>` (opcional pero recomendado; genera una con `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`)
+   - `VIVET_DATA_DIR=<ruta del disco persistente>` (por ejemplo `/var/data`)
+   - `PORT` normalmente lo asigna el hosting; no lo fijes salvo que te lo pidan.
+4. Añade un **disco/volumen persistente** y móntalo en la ruta que diste a `VIVET_DATA_DIR`. Sin disco persistente, las cuentas se borran en cada redeploy o reinicio.
+
+### Opción B: Docker
+```bash
+docker build -t vivet-replays .
+docker run -d --name vivet-replays \
+  -p 3000:3000 \
+  -e SESSION_SECRET="una-cadena-larga-y-aleatoria" \
+  -v vivet-data:/app/data \
+  vivet-replays
+```
+Abre http://localhost:3000. El volumen `vivet-data` conserva las cuentas entre actualizaciones. Si usas un bind mount, asegúrate de que el usuario `node` (UID 1000) pueda escribir en la carpeta.
+
+### Opción C: VPS con Nginx
+1. Instala Node 20, copia el proyecto y ejecuta `npm ci`.
+2. Ejecuta `NODE_ENV=production SESSION_SECRET=... VIVET_DATA_DIR=/var/lib/vivet-data PORT=3000 npm start` con `pm2`, `systemd` o similar.
+3. Pon Nginx delante con HTTPS (Certbot) y pasa las cabeceras `X-Forwarded-For` y `X-Forwarded-Proto`. Ese es el modo de despliegue con el que las cookies `Secure` y la limitación de intentos funcionan correctamente.
+4. No expongas el puerto 3000 directamente a internet.
+
+### Notas para producción
+- Usa **una sola instancia** de la app: el almacenamiento en JSON no se comparte entre varias instancias. Si más adelante necesitas escalar, migra las cuentas a una base de datos.
+- La app ya escucha en `0.0.0.0` y respeta `PORT`.
+- Cabeceras de seguridad (Helmet + CSP), `trust proxy`, límite de intentos en login/registro y validación de entradas están activados.
+- Los archivos `.hbr2` se procesan en memoria; limita el tamaño a 20 MB (ya configurado). Un hosting con poca RAM puede quedarse sin memoria con repeticiones grandes.
+- No se recomienda un hosting serverless (Vercel/Netlify Functions) por el tamaño de subida y la duración del análisis.
+- El servidor se cierra de forma ordenada con `SIGINT`/`SIGTERM`.
+
+## Importante
+- Se admiten archivos `.hbr2` de hasta 20 MB.
+- Los antiguos `.hbr` de Flash no son compatibles con este motor.
+- El índice MVP es una fórmula propia de VIVET, no una puntuación oficial de HaxBall.

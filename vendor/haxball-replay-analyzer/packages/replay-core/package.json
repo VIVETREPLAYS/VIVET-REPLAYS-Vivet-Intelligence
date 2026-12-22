@@ -1,0 +1,14 @@
+{
+  "name": "@hbra/replay-core",
+  "version": "0.5.1",
+  "private": true,
+  "description": "Dekoder powtórek HaxBall (.hbr2) i statystyki bez przeglądarki (HBRA)",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./haxball": "./src/haxball.js"
+  },
+  "dependencies": {
+    "pako": "^1.0.11"
+  }
+}

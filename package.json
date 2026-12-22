@@ -1,0 +1,23 @@
+{
+  "name": "vivet-replays-engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "node scripts/install-engine.js",
+    "setup:engine": "node scripts/install-engine.js",
+    "start": "node server/server.js",
+    "dev": "node --watch server/server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "dotenv": "^18.0.10",
+    "express": "^4.21.2",
+    "helmet": "^8.0.0",
+    "multer": "^2.0.2",
+    "pako": "^1.0.11"
+  }
+}
