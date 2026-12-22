@@ -44,6 +44,10 @@ export async function syncFileToSupabase(dataDir, targetPath) {
   if (rel.startsWith('..') || rel.endsWith('.tmp')) return;
 
   try {
+    // El watcher puede avisar de un directorio (p. ej. "matches"). Leerlo
+    // como archivo provoca EISDIR; solo sincronizamos archivos reales.
+    const stats = await fs.stat(targetPath);
+    if (!stats.isFile()) return;
     if (rel.startsWith('matches/') && rel.endsWith('.json.gz')) {
       const storagePath = rel.replace(/^matches\//, '');
       const buffer = await fs.readFile(targetPath);

@@ -355,7 +355,7 @@ function validateFile(file) {
     showError(t('error.fileEmpty'));
     return;
   }
-  if (file.size > 20 * 1024 * 1024) {
+  if (file.size > 8 * 1024 * 1024) {
     setSelectedFile(null);
     showError(t('error.fileLarge'));
     return;

@@ -169,13 +169,13 @@
       'analyzer.step3': '<b>03</b> REVIVE',
       'drop.title': 'ARRASTRA TU <b>HBR2 / HBR</b> AQUÍ',
       'drop.copy': 'VIVET Replays reconoce archivos .hbr2 y .hbr antiguos · haz clic para buscar',
-      'drop.hint': 'ARCHIVO HBR2 / HBR · MÁX. 20 MB',
+      'drop.hint': 'ARCHIVO HBR2 / HBR · MÁX. 8 MB',
       'drop.readyTitle': 'REPLAY LISTO',
       'drop.readyCopy': 'Arrastra otro archivo o haz clic para cambiarlo',
       'drop.readyMeta': '{size} · listo para analizar',
       'drop.remove': 'Quitar archivo',
       'drop.format': 'FORMATOS HBR2 Y HBR',
-      'drop.size': 'HASTA 20 MB',
+      'drop.size': 'HASTA 8 MB',
       'drop.matches': 'VARIOS PARTIDOS',
       'panel.kicker': 'VIVET REPLAY ENGINE',
       'panel.title': 'LISTO PARA<br><em>ANALIZAR</em>',
@@ -187,7 +187,7 @@
       'analyze.button': 'ANALIZAR REPETICIÓN',
       'error.fileType': 'Selecciona una repetición .hbr2 o .hbr. Ambos formatos son compatibles.',
       'error.fileEmpty': 'El archivo está vacío o incompleto.',
-      'error.fileLarge': 'El archivo supera el límite de 20 MB.',
+      'error.fileLarge': 'El archivo supera el límite de 8 MB. Sube una repetición más corta.',
       'error.badResponse': 'Respuesta no válida del servidor ({status}).',
       'error.invalidReport': 'El motor no devolvió un informe válido.',
       'error.incompleteReport': 'El motor devolvió un informe incompleto.',
@@ -464,7 +464,11 @@
       'api.replay_too_long': 'La repetición supera el límite de duración configurado.',
       'api.replay_too_large': 'El archivo se expande demasiado al analizarse y supera el límite de memoria.',
       'api.not_a_replay': 'El archivo no es una repetición HBR2 o HBR válida.',
-      'api.server_error': 'Error interno del servidor.'
+      'api.server_error': 'Error interno del servidor.',
+      'api.file_too_large': 'El archivo supera el límite de 8 MB. Sube una repetición más corta.',
+      'api.analysis_out_of_memory': 'La repetición necesita más de 320 MB para analizarse. Prueba con un archivo más corto.',
+      'api.analysis_worker_failed': 'El proceso de análisis terminó de forma inesperada. Inténtalo de nuevo o prueba con un archivo más corto.',
+      'api.analysis_timeout': 'El análisis tardó demasiado. Prueba con una repetición más corta.'
     },
 
     en: {
@@ -622,13 +626,13 @@
       'analyzer.step3': '<b>03</b> RELIVE',
       'drop.title': 'DROP YOUR <b>HBR2 / HBR</b> HERE',
       'drop.copy': 'VIVET Replays recognizes .hbr2 and older .hbr files · click to browse',
-      'drop.hint': 'HBR2 / HBR FILE · MAX 20 MB',
+      'drop.hint': 'HBR2 / HBR FILE · MAX 8 MB',
       'drop.readyTitle': 'REPLAY READY',
       'drop.readyCopy': 'Drag another file or click to change it',
       'drop.readyMeta': '{size} · ready to analyze',
       'drop.remove': 'Remove file',
       'drop.format': 'HBR2 AND HBR FORMATS',
-      'drop.size': 'UP TO 20 MB',
+      'drop.size': 'UP TO 8 MB',
       'drop.matches': 'MULTIPLE MATCHES',
       'panel.kicker': 'VIVET REPLAY ENGINE',
       'panel.title': 'READY TO<br><em>ANALYZE</em>',
@@ -640,7 +644,7 @@
       'analyze.button': 'ANALYZE REPLAY',
       'error.fileType': 'Select an .hbr2 or .hbr replay. Both formats are supported.',
       'error.fileEmpty': 'The file is empty or incomplete.',
-      'error.fileLarge': 'The file exceeds the 20 MB limit.',
+      'error.fileLarge': 'The file exceeds the 8 MB limit. Upload a shorter replay.',
       'error.badResponse': 'Invalid server response ({status}).',
       'error.invalidReport': 'The engine did not return a valid report.',
       'error.incompleteReport': 'The engine returned an incomplete report.',
@@ -917,7 +921,11 @@
       'api.replay_too_long': 'The replay exceeds the configured duration limit.',
       'api.replay_too_large': 'The file expands too much during analysis and exceeds the memory limit.',
       'api.not_a_replay': 'The file is not a valid HBR2 or HBR replay.',
-      'api.server_error': 'Internal server error.'
+      'api.server_error': 'Internal server error.',
+      'api.file_too_large': 'The file exceeds the 8 MB limit. Upload a shorter replay.',
+      'api.analysis_out_of_memory': 'The replay needs more than 320 MB to be analyzed. Try a shorter file.',
+      'api.analysis_worker_failed': 'The analysis process ended unexpectedly. Try again or use a shorter file.',
+      'api.analysis_timeout': 'The analysis took too long. Try a shorter replay.'
     },
 
     pt: {
@@ -1075,13 +1083,13 @@
       'analyzer.step3': '<b>03</b> REVIVA',
       'drop.title': 'ARRASTE SEU <b>HBR2 / HBR</b> AQUI',
       'drop.copy': 'O VIVET Replays reconhece arquivos .hbr2 e .hbr antigos · clique para procurar',
-      'drop.hint': 'ARQUIVO HBR2 / HBR · MÁX. 20 MB',
+      'drop.hint': 'ARQUIVO HBR2 / HBR · MÁX. 8 MB',
       'drop.readyTitle': 'REPLAY PRONTO',
       'drop.readyCopy': 'Arraste outro arquivo ou clique para trocá-lo',
       'drop.readyMeta': '{size} · pronto para analisar',
       'drop.remove': 'Remover arquivo',
       'drop.format': 'FORMATOS HBR2 E HBR',
-      'drop.size': 'ATÉ 20 MB',
+      'drop.size': 'ATÉ 8 MB',
       'drop.matches': 'VÁRIAS PARTIDAS',
       'panel.kicker': 'VIVET REPLAY ENGINE',
       'panel.title': 'PRONTO PARA<br><em>ANALISAR</em>',
@@ -1093,7 +1101,7 @@
       'analyze.button': 'ANALISAR REPETIÇÃO',
       'error.fileType': 'Selecione uma repetição .hbr2 ou .hbr. Os dois formatos são compatíveis.',
       'error.fileEmpty': 'O arquivo está vazio ou incompleto.',
-      'error.fileLarge': 'O arquivo excede o limite de 20 MB.',
+      'error.fileLarge': 'O arquivo excede o limite de 8 MB. Envie uma repetição mais curta.',
       'error.badResponse': 'Resposta inválida do servidor ({status}).',
       'error.invalidReport': 'O motor não retornou um relatório válido.',
       'error.incompleteReport': 'O motor retornou um relatório incompleto.',
@@ -1370,7 +1378,11 @@
       'api.replay_too_long': 'A repetição excede o limite de duração configurado.',
       'api.replay_too_large': 'O arquivo se expande demais durante a análise e excede o limite de memória.',
       'api.not_a_replay': 'O arquivo não é uma repetição HBR2 ou HBR válida.',
-      'api.server_error': 'Erro interno do servidor.'
+      'api.server_error': 'Erro interno do servidor.',
+      'api.file_too_large': 'O arquivo excede o limite de 8 MB. Envie uma repetição mais curta.',
+      'api.analysis_out_of_memory': 'A repetição precisa de mais de 320 MB para ser analisada. Tente um arquivo mais curto.',
+      'api.analysis_worker_failed': 'O processo de análise terminou inesperadamente. Tente novamente ou use um arquivo mais curto.',
+      'api.analysis_timeout': 'A análise demorou demais. Tente uma repetição mais curta.'
     }
   };
 

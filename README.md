@@ -97,12 +97,12 @@ Abre http://localhost:3000. El volumen `vivet-data` conserva las cuentas entre a
 - Usa **una sola instancia** de la app: el almacenamiento en JSON no se comparte entre varias instancias. Si más adelante necesitas escalar, migra las cuentas a una base de datos.
 - La app ya escucha en `0.0.0.0` y respeta `PORT`.
 - Cabeceras de seguridad (Helmet + CSP), `trust proxy`, límite de intentos en login/registro y validación de entradas están activados.
-- Los archivos `.hbr2` se procesan en memoria; limita el tamaño a 20 MB (ya configurado). Un hosting con poca RAM puede quedarse sin memoria con repeticiones grandes. Los `.hbr` se procesan con el lector nativo y tienen límites de longitud y tamaño de salida para proteger el servidor.
+- Los archivos `.hbr2` y `.hbr` se procesan en un proceso hijo aislado con un límite de heap de 320 MB. El servidor limita la subida a 8 MB y permite un solo análisis a la vez; al terminar, el proceso hijo se cierra y libera su memoria. Los `.hbr` usan además el lector nativo con límites de longitud y tamaño de salida para proteger el servidor.
 - No se recomienda un hosting serverless (Vercel/Netlify Functions) por el tamaño de subida y la duración del análisis.
 - El servidor se cierra de forma ordenada con `SIGINT`/`SIGTERM`.
 
 ## Importante
-- Se admiten archivos `.hbr2` de hasta 20 MB y archivos `.hbr` antiguos de hasta 20 MB.
+- Se admiten archivos `.hbr2` y `.hbr` antiguos de hasta 8 MB.
 - El lector `.hbr` es propio y nativo: reconstruye el visor simulando la física del replay. El formato `.hbr` no guarda autor de cada gol ni estadísticas de jugadores, tiros, pases o posesión, así que esas secciones no se inventan ni se muestran. Si un archivo contiene varios partidos, se devuelve un solo informe combinado y no se dividen.
 - El modo liga no se aplica a los `.hbr`: se analizan como un partido normal porque el formato no permite reconstruir sus comandos con fiabilidad.
 - El índice MVP es una fórmula propia de VIVET, no una puntuación oficial de HaxBall.
