@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const workerPath = path.join(__dirname, 'analysis-worker.js');
-export const ANALYSIS_WORKER_HEAP_MB = 320;
+export const ANALYSIS_WORKER_HEAP_MB = 410;
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 
 function codedError(code, message, status = 500) {
