@@ -193,6 +193,7 @@
       'error.incompleteReport': 'El motor devolvió un informe incompleto.',
       'error.connection': 'No se pudo conectar con el servidor. Comprueba que esté iniciado.',
       'error.generic': 'No se pudo completar la operación.',
+      'error.saveFailed': 'El análisis terminó, pero no se pudo guardar en Mis Partidos. El informe sigue disponible.',
 
       'team.kicker': 'IDENTIDAD DEL PARTIDO',
       'team.title': 'PERSONALIZA LOS EQUIPOS',
@@ -466,7 +467,10 @@
       'api.not_a_replay': 'El archivo no es una repetición HBR2 o HBR válida.',
       'api.server_error': 'Error interno del servidor.',
       'api.file_too_large': 'El archivo supera el límite de 8 MB. Sube una repetición más corta.',
-      'api.analysis_out_of_memory': 'La repetición necesita más de 320 MB para analizarse. Prueba con un archivo más corto.',
+      'api.client_result_too_large': 'El resultado es demasiado grande para guardarlo en Mis Partidos. El análisis local sí está disponible.',
+      'api.invalid_client_result': 'El resultado del análisis no tiene el formato esperado.',
+      'api.invalid_json': 'El cuerpo de la petición no es JSON válido.',
+      'api.analysis_out_of_memory': 'La repetición necesita más de 410 MB para analizarse en el servidor. Prueba con un archivo más corto.',
       'api.analysis_worker_failed': 'El proceso de análisis terminó de forma inesperada. Inténtalo de nuevo o prueba con un archivo más corto.',
       'api.analysis_timeout': 'El análisis tardó demasiado. Prueba con una repetición más corta.'
     },
@@ -650,6 +654,7 @@
       'error.incompleteReport': 'The engine returned an incomplete report.',
       'error.connection': 'Could not connect to the server. Check that it is running.',
       'error.generic': 'The operation could not be completed.',
+      'error.saveFailed': 'Analysis finished, but it could not be saved to My Matches. The report is still available.',
 
       'team.kicker': 'MATCH IDENTITY',
       'team.title': 'CUSTOMIZE THE TEAMS',
@@ -923,7 +928,10 @@
       'api.not_a_replay': 'The file is not a valid HBR2 or HBR replay.',
       'api.server_error': 'Internal server error.',
       'api.file_too_large': 'The file exceeds the 8 MB limit. Upload a shorter replay.',
-      'api.analysis_out_of_memory': 'The replay needs more than 320 MB to be analyzed. Try a shorter file.',
+      'api.client_result_too_large': 'The result is too large to save to My Matches. The local analysis is still available.',
+      'api.invalid_client_result': 'The analysis result does not have the expected format.',
+      'api.invalid_json': 'The request body is not valid JSON.',
+      'api.analysis_out_of_memory': 'The replay needs more than 410 MB to be analyzed on the server. Try a shorter file.',
       'api.analysis_worker_failed': 'The analysis process ended unexpectedly. Try again or use a shorter file.',
       'api.analysis_timeout': 'The analysis took too long. Try a shorter replay.'
     },
@@ -1107,6 +1115,7 @@
       'error.incompleteReport': 'O motor retornou um relatório incompleto.',
       'error.connection': 'Não foi possível conectar ao servidor. Verifique se ele está ligado.',
       'error.generic': 'Não foi possível concluir a operação.',
+      'error.saveFailed': 'A análise terminou, mas não foi possível salvar em Minhas Partidas. O relatório continua disponível.',
 
       'team.kicker': 'IDENTIDADE DA PARTIDA',
       'team.title': 'PERSONALIZE AS EQUIPES',
@@ -1380,7 +1389,10 @@
       'api.not_a_replay': 'O arquivo não é uma repetição HBR2 ou HBR válida.',
       'api.server_error': 'Erro interno do servidor.',
       'api.file_too_large': 'O arquivo excede o limite de 8 MB. Envie uma repetição mais curta.',
-      'api.analysis_out_of_memory': 'A repetição precisa de mais de 320 MB para ser analisada. Tente um arquivo mais curto.',
+      'api.client_result_too_large': 'O resultado é grande demais para salvar em Minhas Partidas. A análise local continua disponível.',
+      'api.invalid_client_result': 'O resultado da análise não tem o formato esperado.',
+      'api.invalid_json': 'O corpo da requisição não é um JSON válido.',
+      'api.analysis_out_of_memory': 'A repetição precisa de mais de 410 MB para ser analisada no servidor. Tente um arquivo mais curto.',
       'api.analysis_worker_failed': 'O processo de análise terminou inesperadamente. Tente novamente ou use um arquivo mais curto.',
       'api.analysis_timeout': 'A análise demorou demais. Tente uma repetição mais curta.'
     }

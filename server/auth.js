@@ -629,5 +629,5 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     }
   });
 
-  return { recordMatch, findSharedReplay, publicMatchView };
+  return { recordMatch, findSharedReplay, publicMatchView, currentUser };
 }

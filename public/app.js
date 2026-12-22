@@ -32,6 +32,7 @@ let leagueMode = false;
 let lagTestResolver = null;
 let progressTimer = null;
 const API = '/api/replays/analyze';
+const SAVE_CLIENT_API = '/api/matches/save-client-analysis';
 const MAX_LOGO_INPUT = 12 * 1024 * 1024;
 const MAX_LOGO_CHARS = 218000;
 const STAT_KEY_MAP = {
@@ -112,6 +113,81 @@ function setLoadingProgress(value) {
 
 function showError(message) {
   $('errorMessage').textContent = message;
+}
+
+async function readJsonResponse(response) {
+  try {
+    return await response.json();
+  } catch {
+    throw new Error(t('error.badResponse', { status: response.status }));
+  }
+}
+
+// El servidor sigue siendo el respaldo cuando el worker local no está
+// disponible y la única vía para los replays antiguos .hbr.
+function startServerProgress() {
+  setLoadingProgress(3);
+  let progress = 3;
+  clearInterval(progressTimer);
+  progressTimer = setInterval(() => {
+    progress = Math.min(92, progress + (progress < 35 ? 3 : 1));
+    setLoadingProgress(progress);
+  }, 420);
+}
+
+async function analyzeOnServer({ file, teamIdentity, leagueMode: isLeague, lagTest }) {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('redName', teamIdentity.redName || '');
+  form.append('blueName', teamIdentity.blueName || '');
+  form.append('leagueMode', isLeague ? '1' : '0');
+  form.append('lagTest', lagTest);
+  if (teamIdentity.redLogo) form.append('redLogo', teamIdentity.redLogo);
+  if (teamIdentity.blueLogo) form.append('blueLogo', teamIdentity.blueLogo);
+  const response = await fetch(API, { method: 'POST', body: form, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+  const payload = await readJsonResponse(response);
+  if (!response.ok) throw new Error(I18N.apiError(payload, 'error.generic'));
+  if (!payload.ok || !payload.report) throw new Error(t('error.invalidReport'));
+  return payload;
+}
+
+// La sesión se consulta al cargar la página. Si el análisis termina antes de
+// que esa consulta responda, se espera brevemente para no perder el guardado.
+function waitForAuthUser() {
+  if (window.VIVET_AUTH?.ready) return Promise.resolve(window.VIVET_AUTH.user || null);
+  return new Promise(resolve => {
+    let timer = null;
+    const done = () => {
+      clearTimeout(timer);
+      document.removeEventListener('vivet:auth', done);
+      resolve(window.VIVET_AUTH?.user || null);
+    };
+    timer = setTimeout(done, 3000);
+    document.addEventListener('vivet:auth', done);
+  });
+}
+
+async function saveClientResult(payload) {
+  if (!window.VIVET_AUTH?.user) return false;
+  const prepared = window.VIVET_CLIENT_ANALYSIS.prepareSavePayload(payload);
+  if (prepared.tooLarge) {
+    const error = new Error(t('api.client_result_too_large'));
+    error.code = 'client_result_too_large';
+    throw error;
+  }
+  const response = await fetch(SAVE_CLIENT_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    credentials: 'same-origin',
+    body: prepared.serialized
+  });
+  const data = await readJsonResponse(response);
+  if (!response.ok || !data?.ok) {
+    const error = new Error(I18N.apiError(data, 'error.generic'));
+    error.code = data?.error || 'save_failed';
+    throw error;
+  }
+  return Boolean(data.matchSaved);
 }
 
 function showTeamError(message) {
@@ -1283,23 +1359,66 @@ reviewBtn.addEventListener('click', async () => {
   loadingScreen.classList.remove('hidden');
   document.body.style.overflow = 'hidden';
   setLoadingProgress(3);
-  let progress = 3;
   clearInterval(progressTimer);
-  progressTimer = setInterval(() => { progress = Math.min(92, progress + (progress < 35 ? 3 : 1)); setLoadingProgress(progress); }, 420);
+  progressTimer = null;
+  let payload = null;
+  let usedLocalAnalysis = false;
+  let saveWarning = null;
+  const teamIdentity = {
+    redName: redTeamNameInput?.value.trim() || '',
+    blueName: blueTeamNameInput?.value.trim() || '',
+    redLogo: teamLogos.red || '',
+    blueLogo: teamLogos.blue || ''
+  };
+  const isHbr2 = selectedFile.name.toLowerCase().endsWith('.hbr2');
   try {
-    const form = new FormData();
-    form.append('file', selectedFile);
-    form.append('redName', redTeamNameInput?.value.trim() || '');
-    form.append('blueName', blueTeamNameInput?.value.trim() || '');
-    form.append('leagueMode', leagueMode ? '1' : '0');
-    form.append('lagTest', lagTest);
-    if (teamLogos.red) form.append('redLogo', teamLogos.red);
-    if (teamLogos.blue) form.append('blueLogo', teamLogos.blue);
-    const response = await fetch(API, { method: 'POST', body: form, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-    let payload;
-    try { payload = await response.json(); } catch { throw new Error(t('error.badResponse', { status: response.status })); }
-    if (!response.ok) throw new Error(I18N.apiError(payload, 'error.generic'));
-    if (!payload.ok || !payload.report) throw new Error(t('error.invalidReport'));
+    if (isHbr2 && window.VIVET_CLIENT_ANALYSIS?.supportsLocalAnalysis()) {
+      clearInterval(progressTimer);
+      progressTimer = null;
+      setLoadingProgress(6);
+      try {
+        payload = await window.VIVET_CLIENT_ANALYSIS.analyzeHbr2({
+          file: selectedFile,
+          teamIdentity,
+          leagueMode,
+          lagTest,
+          onProgress: (fraction, phase) => {
+            if (phase === 'finalize') {
+              setLoadingProgress(92);
+              return;
+            }
+            setLoadingProgress(6 + Math.round(fraction * 82));
+          }
+        });
+        usedLocalAnalysis = true;
+      } catch (error) {
+        if (!error?.fallbackToServer) throw error;
+        console.warn('[VIVET Replays] El análisis local no está disponible; usando el servidor.', error);
+        startServerProgress();
+      }
+    }
+    if (!payload) {
+      if (!progressTimer) startServerProgress();
+      payload = await analyzeOnServer({ file: selectedFile, teamIdentity, leagueMode, lagTest });
+    }
+    if (!payload?.ok || !payload?.report) throw new Error(t('error.invalidReport'));
+    if (usedLocalAnalysis) {
+      const user = await waitForAuthUser();
+      if (user) {
+        setLoadingProgress(93);
+        try {
+          payload.matchSaved = await saveClientResult(payload);
+          if (!payload.matchSaved) saveWarning = new Error(t('error.saveFailed'));
+        } catch (error) {
+          saveWarning = error;
+          payload.matchSaved = false;
+        }
+      } else {
+        payload.matchSaved = false;
+      }
+    }
+    clearInterval(progressTimer);
+    progressTimer = null;
     setLoadingProgress(100);
     await new Promise(resolve => setTimeout(resolve, 500));
     lastViewer = payload.viewer || null;
@@ -1309,11 +1428,13 @@ reviewBtn.addEventListener('click', async () => {
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
     if (payload.matchSaved) document.dispatchEvent(new CustomEvent('vivet:matches-changed'));
+    if (saveWarning) showError(saveWarning.message || t('error.saveFailed'));
   } catch (error) {
     const networkFailure = error instanceof TypeError || /failed to fetch|networkerror/i.test(String(error?.message || ''));
     showError(networkFailure ? t('error.connection') : (error?.message || t('error.generic')));
   } finally {
     clearInterval(progressTimer);
+    progressTimer = null;
     loadingScreen.classList.add('hidden');
     document.body.style.overflow = '';
     updateReviewAvailability();

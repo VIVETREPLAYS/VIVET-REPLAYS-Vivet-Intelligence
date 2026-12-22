@@ -1,4 +1,5 @@
 (() => {
+  window.VIVET_AUTH = window.VIVET_AUTH || { ready: false, user: null };
   const modal = document.getElementById('authModal');
   const accountBtn = document.getElementById('accountBtn');
   const accountUser = document.getElementById('accountUser');
@@ -91,6 +92,7 @@
   }
 
   function setUser(user) {
+    window.VIVET_AUTH = { ready: true, user: user || null };
     if (user) {
       accountBtn.classList.add('hidden');
       accountUser.classList.remove('hidden');

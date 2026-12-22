@@ -1,6 +1,6 @@
 # VIVET REPLAYS
 
-Proyecto web para analizar repeticiones HaxBall `.hbr2` y `.hbr` (formato antiguo de Flash) con el motor open-source HaxBall Replay Analyzer (`@hbra/replay-core`) y un lector nativo propio para los `.hbr`. Incluye cuentas de usuario con registro, login, sesión persistente, logout, cambio de idioma, tema claro/oscuro, identidad personalizada de equipos y dos modos de visualización.
+Proyecto web para analizar repeticiones HaxBall `.hbr2` y `.hbr` (formato antiguo de Flash) con el motor open-source HaxBall Replay Analyzer (`@hbra/replay-core`) y un lector nativo propio para los `.hbr`. Los `.hbr2` se analizan en el navegador mediante un Web Worker y usan la RAM del dispositivo; el servidor conserva el análisis como respaldo. Incluye cuentas de usuario con registro, login, sesión persistente, logout, cambio de idioma, tema claro/oscuro, identidad personalizada de equipos y dos modos de visualización.
 
 ## Requisitos
 - Node.js 20 o superior
@@ -14,7 +14,7 @@ npm start
 ```
 Abre http://localhost:3000
 
-El motor se incluye en `vendor/haxball-replay-analyzer`. Si falta, `npm install` lo descarga automáticamente (o ejecuta `npm run setup:engine`). Ese comando también compila el lector nativo de `.hbr` en `server/legacy/bin/`; el binario generado no se versiona. Mantén la terminal abierta mientras utilizas la web.
+El motor se incluye en `vendor/haxball-replay-analyzer`. Si falta, `npm install` lo descarga automáticamente (o ejecuta `npm run setup:engine`). Ese comando también compila el lector nativo de `.hbr` en `server/legacy/bin/`; el binario generado no se versiona. El Web Worker del navegador se genera con `npm run build:client-engine` y el bundle de `public/engine/` se versiona para que producción no necesite `esbuild`. Mantén la terminal abierta mientras utilizas la web.
 
 ## Cuentas de usuario
 - Los usuarios se guardan en `data/users.json` y las contraseñas se almacenan cifradas con scrypt (nunca en texto plano).
@@ -97,7 +97,7 @@ Abre http://localhost:3000. El volumen `vivet-data` conserva las cuentas entre a
 - Usa **una sola instancia** de la app: el almacenamiento en JSON no se comparte entre varias instancias. Si más adelante necesitas escalar, migra las cuentas a una base de datos.
 - La app ya escucha en `0.0.0.0` y respeta `PORT`.
 - Cabeceras de seguridad (Helmet + CSP), `trust proxy`, límite de intentos en login/registro y validación de entradas están activados.
-- Los archivos `.hbr2` y `.hbr` se procesan en un proceso hijo aislado con un límite de heap de 320 MB. El servidor limita la subida a 8 MB y permite un solo análisis a la vez; al terminar, el proceso hijo se cierra y libera su memoria. Los `.hbr` usan además el lector nativo con límites de longitud y tamaño de salida para proteger el servidor.
+- Los `.hbr2` se analizan normalmente en el navegador mediante el Web Worker y el resultado se guarda, si hay sesión, con `POST /api/matches/save-client-analysis` (cuerpo JSON de hasta 80 MB). El servidor conserva el análisis de `.hbr2` como respaldo en un proceso hijo aislado con un límite de heap de 410 MB y procesa los `.hbr` en ese mismo tipo de proceso. El servidor limita la subida de archivos a 8 MB y permite un solo análisis de respaldo (`.hbr2` o `.hbr`) a la vez; al terminar, el proceso hijo se cierra y libera su memoria. Los `.hbr` usan además el lector nativo con límites de longitud y tamaño de salida para proteger el servidor.
 - No se recomienda un hosting serverless (Vercel/Netlify Functions) por el tamaño de subida y la duración del análisis.
 - El servidor se cierra de forma ordenada con `SIGINT`/`SIGTERM`.
 
