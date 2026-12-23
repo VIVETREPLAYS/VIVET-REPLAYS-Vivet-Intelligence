@@ -276,9 +276,12 @@ export async function analyzeHbr2Replay({
       const skipFirst30s = leagueMode && /^(no|0|false|skip)$/i.test(lagTestAnswer);
       const lagTestCutoffTick = skipFirst30s ? 30 * 60 : null;
       const recorder = createRecorder();
-      const leagueTracker = leagueMode ? await createLeagueTracker() : null;
+      // El rastreador también se usa en Modo Normal, pero solo para reconocer
+      // dos tiempos del mismo partido. Los comandos de liga no se exponen ni
+      // convierten el informe normal en uno de liga.
+      const leagueTracker = await createLeagueTracker();
       const gameClock = createGameClockCollector(totalFrames);
-      const collectors = leagueTracker ? [recorder, leagueTracker, gameClock] : [recorder, gameClock];
+      const collectors = [recorder, leagueTracker, gameClock];
       const result = analyzeReplay(bytes, {
         ...(onProgress ? { onProgress: fraction => onProgress(fraction, 'simulate'), progressEvery: 6000 } : {}),
         collectors,
@@ -301,7 +304,7 @@ export async function analyzeHbr2Replay({
         viewerNames: recorder.data.names
       })).map(report => applyTeamIdentity(report, teamIdentity));
       let selectedIndex = reports.length - 1;
-      if (leagueTracker) {
+      if (leagueMode) {
         // En liga, un stop manual deja el partido terminado y el motor puede
         // empezar otro fragmento (a veces de apenas unos segundos) antes de
         // terminar la grabación. Ese fragmento no debe sustituir al partido
@@ -333,14 +336,16 @@ export async function analyzeHbr2Replay({
         const leagueInfo = collectLeagueInfo(leagueTracker, {
           selectedIndex,
           totalTicks: result.ticks,
-          goalTimes: result.goalTimes || []
+          goalTimes: result.goalTimes || [],
+          autoHalftimeOnly: !leagueMode
         });
         let initialReport = null;
         let finalReport = null;
         let rrResetReport = null;
         // El !rr que abre el grupo no ofrece reinicio si el lag test excluyó
         // justamente ese tramo inicial (no hay nada que reiniciar).
-        const rrResetEligible = !leagueInfo.swaps.length
+        const rrResetEligible = leagueMode
+          && !leagueInfo.swaps.length
           && leagueInfo.openingReset?.type === 'rr'
           && leagueInfo.group.length > 1
           && !(lagTestCutoffTick && Number(leagueInfo.openingReset.tick || 0) < lagTestCutoffTick);
@@ -357,13 +362,15 @@ export async function analyzeHbr2Replay({
               if (!finalTeamByName.has(name)) finalTeamByName.set(name, 'Blue');
             }
           }
-          const matchEnds = leagueInfo.group.map((matchIndex, ordinal) => {
-            const nextMatch = leagueInfo.group[ordinal + 1];
-            if (nextMatch !== undefined) {
-              return Math.max(0, Number(leagueInfo.matchStarts[nextMatch] ?? 0) - 1);
-            }
-            return leagueInfo.groupEnd;
-          });
+          const matchEnds = Array.isArray(leagueInfo.groupEnds) && leagueInfo.groupEnds.length
+            ? leagueInfo.groupEnds
+            : leagueInfo.group.map((matchIndex, ordinal) => {
+              const nextMatch = leagueInfo.group[ordinal + 1];
+              if (nextMatch !== undefined) {
+                return Math.max(0, Number(leagueInfo.matchStarts[nextMatch] ?? 0) - 1);
+              }
+              return leagueInfo.groupEnd;
+            });
           const trimmedLeague = lagTestCutoffTick
             ? trimLeagueAnalysis({
               matches: result.matches,
@@ -397,16 +404,16 @@ export async function analyzeHbr2Replay({
               viewerNames: recorder.data.names
             });
             applyTeamIdentity(report, teamIdentity);
-            report.match.mode = 'league';
+            report.match.mode = leagueMode ? 'league' : 'normal';
             report.match.leagueCombined = group.length > 1;
-            report.match.lagTest = skipFirst30s ? 'skipFirst30s' : 'countFirst30s';
+            if (leagueMode) report.match.lagTest = skipFirst30s ? 'skipFirst30s' : 'countFirst30s';
             if (fieldInfo) report.field = fieldInfo;
             return report;
           };
           initialReport = buildCombinedReport(0);
           // La vista alternativa solo se construye si hay algún swap. El
           // informe principal siempre conserva el marcador original.
-          finalReport = (leagueInfo.swaps.length || leagueInfo.scoreSwaps.length)
+          finalReport = leagueMode && (leagueInfo.swaps.length || leagueInfo.scoreSwaps.length)
             ? buildCombinedReport(1)
             : null;
           // Si no hay swaps y el !rr abre el grupo, preparamos la vista que
@@ -424,55 +431,57 @@ export async function analyzeHbr2Replay({
           reports[selectedIndex] = initialReport;
           selected = initialReport;
         }
-        selected.league = {
-          enabled: true,
-          events: leagueInfo.events,
-          commandCount: leagueInfo.events.length,
-          matchIndex: selectedIndex,
-          totalMatches: reports.length,
-          lagTest: skipFirst30s ? 'skipFirst30s' : 'countFirst30s',
-          group: leagueInfo.group,
-          reset: null
-        };
-        const swap = leagueInfo.resetSwap;
-        const resetMeta = {
-          enabled: true,
-          events: leagueInfo.events,
-          commandCount: leagueInfo.events.length,
-          matchIndex: selectedIndex,
-          totalMatches: reports.length,
-          lagTest: skipFirst30s ? 'skipFirst30s' : 'countFirst30s',
-          group: leagueInfo.group,
-          reset: null
-        };
-        const attachReset = (report, type, command, time) => {
-          report.league = type === 'rr'
-            ? { ...resetMeta, group: [selectedIndex], matchIndex: selectedIndex }
-            : { ...resetMeta };
-          report.leagueReset = {
-            fromTick: command.tick,
-            time: command.time || time || '',
-            author: command.author,
-            type,
-            target: command.target || ''
+        if (leagueMode) {
+          selected.league = {
+            enabled: true,
+            events: leagueInfo.events,
+            commandCount: leagueInfo.events.length,
+            matchIndex: selectedIndex,
+            totalMatches: reports.length,
+            lagTest: skipFirst30s ? 'skipFirst30s' : 'countFirst30s',
+            group: leagueInfo.group,
+            reset: null
           };
-          selected.league.reset = {
-            tick: command.tick,
-            time: command.time || time || '',
-            author: command.author,
-            command: type === 'rr' ? '!rr' : (command.command || '!swap'),
-            type,
-            target: command.target || '',
-            report
+          const swap = leagueInfo.resetSwap;
+          const resetMeta = {
+            enabled: true,
+            events: leagueInfo.events,
+            commandCount: leagueInfo.events.length,
+            matchIndex: selectedIndex,
+            totalMatches: reports.length,
+            lagTest: skipFirst30s ? 'skipFirst30s' : 'countFirst30s',
+            group: leagueInfo.group,
+            reset: null
           };
-        };
-        if (swap?.snapshot && finalReport) {
-          attachReset(finalReport, swap.type || 'swap', swap, swap.time);
-        } else if (rrResetEligible) {
-          // El !rr abre un fragmento nuevo: aceptar reinicia el marcador a 0-0
-          // y muestra solo lo jugado desde ese reinicio. Si hay un !swap en el
-          // mismo partido no se ofrece, para no tocar el cambio de marcadores.
-          if (rrResetReport) attachReset(rrResetReport, 'rr', leagueInfo.openingReset);
+          const attachReset = (report, type, command, time) => {
+            report.league = type === 'rr'
+              ? { ...resetMeta, group: [selectedIndex], matchIndex: selectedIndex }
+              : { ...resetMeta };
+            report.leagueReset = {
+              fromTick: command.tick,
+              time: command.time || time || '',
+              author: command.author,
+              type,
+              target: command.target || ''
+            };
+            selected.league.reset = {
+              tick: command.tick,
+              time: command.time || time || '',
+              author: command.author,
+              command: type === 'rr' ? '!rr' : (command.command || '!swap'),
+              type,
+              target: command.target || '',
+              report
+            };
+          };
+          if (swap?.snapshot && finalReport) {
+            attachReset(finalReport, swap.type || 'swap', swap, swap.time);
+          } else if (rrResetEligible) {
+            // El !rr abre un fragmento nuevo: aceptar reinicia el marcador a 0-0
+            // y muestra solo lo jugado desde ese reinicio. Si hay un !swap en el
+            // mismo partido no se ofrece, para no tocar el cambio de marcadores.
+            if (rrResetReport) attachReset(rrResetReport, 'rr', leagueInfo.openingReset);
+          }
         }
       }
       // El visor alinea los sonidos de gol con los eventos del informe. Si el

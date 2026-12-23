@@ -151,6 +151,11 @@ function captureSnapshot(match, tick, matchIndex) {
 export async function createLeagueTracker() {
   const commands = [];
   const matchStarts = [];
+  // Un partido también puede terminar sin `!stop`: al cumplirse el tiempo de
+  // juego el motor lo detiene y conserva el objeto hasta crear el siguiente.
+  // Guardamos ese tick para reconocer los cambios de tiempo que ocurren entre
+  // el final automático y el inicio del fragmento siguiente.
+  const matchStops = [];
   const lastSeenTeams = new Map();
   // Equipos en el momento exacto en que termina cada partido. Evita que la
   // configuración del siguiente partido reetiquete a los jugadores del actual.
@@ -175,6 +180,12 @@ export async function createLeagueTracker() {
     const matches = currentMatches();
     if (!matchStarts.length) matchStarts.push(0);
     while (matchStarts.length < matches.length) matchStarts.push(Math.max(0, Number(tick) || 0));
+    while (matchStops.length < matches.length) matchStops.push(null);
+    for (let i = 0; i < matches.length; i += 1) {
+      if (matchStops[i] === null && matches[i]?.stopped) {
+        matchStops[i] = Math.max(0, Number(tick) || 0);
+      }
+    }
   }
 
   function readTeams() {
@@ -221,7 +232,13 @@ export async function createLeagueTracker() {
     result() {
       // Las consultas posteriores a detach no deben sincronizar nada.
       if (!ended) syncMatches(0);
-      return { commands, matchStarts: [...matchStarts], lastSeenTeams, teamsAtStop };
+      return {
+        commands,
+        matchStarts: [...matchStarts],
+        matchStops: [...matchStops],
+        lastSeenTeams,
+        teamsAtStop
+      };
     }
   };
 }
@@ -260,61 +277,96 @@ function prepareLeagueCommands(commands) {
   return prepared;
 }
 
-function leagueGroupFor(selectedIndex, commands, matchStarts, goalTimes) {
+function leagueGroupFor(selectedIndex, commands, matchStarts, goalTimes, matchStops = [], { autoHalftimeOnly = false } = {}) {
   // Un !swap hecho entre el final de un tiempo y el primer gol del siguiente
-  // convierte ambos fragmentos en un solo partido: primero se detuvo el juego
-  // (stop) y después se intercambiaron los equipos. Sin ese stop no unimos,
-  // porque podría ser un partido nuevo independiente.
+  // convierte ambos fragmentos en un solo partido. Además de los stop manuales
+  // de liga, el motor puede cerrar un tiempo por límite de juego: en ese caso
+  // el swap queda después del final automático y antes del siguiente inicio.
   const group = [selectedIndex];
   let current = selectedIndex;
   while (current > 0) {
     const start = Number(matchStarts[current] ?? 0);
     const previousStart = Number(matchStarts[current - 1] ?? 0);
-    const openingStop = [...commands].reverse().find(command => (
-      command.type === 'stop'
-      && command.matchIndex === current - 1
-      && command.tick >= previousStart
-      && command.tick < start
-    ));
-    if (openingStop) {
-      const firstGoal = (goalTimes || [])
-        .filter(stamp => stamp.match === current)
-        .reduce((min, stamp) => Math.min(min, Number(stamp.replayTick ?? stamp.tick ?? Infinity)), Infinity);
-      const nextStart = matchStarts[current + 1];
-      const bridge = [...commands].reverse().find(command => (
-        isSwapKind(command.type)
-        && (command.snapshot?.matchIndex === current || command.snapshot?.matchIndex === current - 1)
-        && command.tick > openingStop.tick
-        && command.tick < firstGoal
-        && (nextStart === undefined || command.tick < nextStart)
+
+    if (!autoHalftimeOnly) {
+      const openingStop = [...commands].reverse().find(command => (
+        command.type === 'stop'
+        && command.matchIndex === current - 1
+        && command.tick >= previousStart
+        && command.tick < start
       ));
-      if (!bridge) break;
-      // Un !rr entre el stop y el swap reinicia el partido de verdad; no es
-      // la misma historia y no debe mezclarse con el tiempo anterior.
-      if (commands.some(command => (
+      if (openingStop) {
+        const firstGoal = (goalTimes || [])
+          .filter(stamp => stamp.match === current)
+          .reduce((min, stamp) => Math.min(min, Number(stamp.replayTick ?? stamp.tick ?? Infinity)), Infinity);
+        const nextStart = matchStarts[current + 1];
+        const bridge = [...commands].reverse().find(command => (
+          isSwapKind(command.type)
+          && (command.snapshot?.matchIndex === current || command.snapshot?.matchIndex === current - 1)
+          && command.tick > openingStop.tick
+          && command.tick < firstGoal
+          && (nextStart === undefined || command.tick < nextStart)
+        ));
+        if (!bridge) break;
+        // Un !rr entre el stop y el swap reinicia el partido de verdad; no es
+        // la misma historia y no debe mezclarse con el tiempo anterior.
+        if (commands.some(command => (
+          command.type === 'rr'
+          && command.tick > openingStop.tick
+          && command.tick <= bridge.tick
+        ))) break;
+        group.unshift(current - 1);
+        current -= 1;
+        continue;
+      }
+
+      // Un !rr también separa fragmentos del mismo partido. El jugador puede
+      // anotar, reiniciar y seguir jugando: si el fragmento anterior ya tenía
+      // goles, sus estadísticas forman parte del resultado de la repetición.
+      // Los reinicios previos a un 0-0 de calentamiento no se arrastran.
+      const openingRestart = [...commands].reverse().find(command => (
         command.type === 'rr'
-        && command.tick > openingStop.tick
-        && command.tick <= bridge.tick
-      ))) break;
-      group.unshift(current - 1);
-      current -= 1;
-      continue;
+        && command.matchIndex === current - 1
+        && command.tick >= previousStart
+        && command.tick < start
+      ));
+      const previousScored = (goalTimes || []).some(stamp => stamp.match === current - 1);
+      if (openingRestart && previousScored) {
+        group.unshift(current - 1);
+        current -= 1;
+        continue;
+      }
+      if (openingRestart) break;
     }
 
-    // Un !rr también separa fragmentos del mismo partido. El jugador puede
-    // anotar, reiniciar y seguir jugando: si el fragmento anterior ya tenía
-    // goles, sus estadísticas forman parte del resultado de la repetición.
-    // Los reinicios previos a un 0-0 de calentamiento no se arrastran.
-    const openingRestart = [...commands].reverse().find(command => (
-      command.type === 'rr'
-      && command.matchIndex === current - 1
-      && command.tick >= previousStart
-      && command.tick < start
-    ));
-    const previousScored = (goalTimes || []).some(stamp => stamp.match === current - 1);
-    if (!openingRestart || !previousScored) break;
-    group.unshift(current - 1);
-    current -= 1;
+    // Final automático del tiempo anterior (por tiempo cumplido, límite de
+    // goles o gol de oro) seguido de un swap antes de que empiece el siguiente
+    // fragmento. Es el mismo patrón que un cambio de tiempo entre dos mitades.
+    const previousStop = matchStops?.[current - 1];
+    if (previousStop !== null && previousStop !== undefined && Number.isFinite(Number(previousStop))) {
+      const stopTick = Number(previousStop);
+      const bridge = [...commands].reverse().find(command => (
+        isSwapKind(command.type)
+        && command.tick > stopTick
+        && command.tick < start
+        && (command.snapshot?.matchIndex === current || command.snapshot?.matchIndex === current - 1)
+      ));
+      const previousHadGoals = (goalTimes || []).some(stamp => stamp.match === current - 1);
+      // Evita arrastrar un calentamiento corto sin goles, pero sí permite un
+      // primer tiempo 0-0 si duró lo suficiente para ser parte del partido.
+      const previousLongEnough = stopTick - previousStart >= 5 * 60 * 60;
+      const resetBetween = bridge && commands.some(command => (
+        command.type === 'rr'
+        && command.tick > stopTick
+        && command.tick <= bridge.tick
+      ));
+      if (bridge && (previousHadGoals || previousLongEnough) && !resetBetween) {
+        group.unshift(current - 1);
+        current -= 1;
+        continue;
+      }
+    }
+    break;
   }
   return group;
 }
@@ -342,10 +394,35 @@ function leagueGroupRange(group, commands, matchStarts, totalTicks) {
   return { start, end, swaps };
 }
 
-export function collectLeagueInfo(tracker, { selectedIndex, totalTicks = 0, goalTimes = [] } = {}) {
+function matchEndFor(matchIndex, commands, matchStarts, matchStops, totalTicks) {
+  const start = Number(matchStarts[matchIndex] ?? 0);
+  const nextStart = matchStarts[matchIndex + 1];
+  const explicitStop = [...commands].reverse().find(command => (
+    command.type === 'stop'
+    && command.matchIndex === matchIndex
+    && command.tick >= start
+    && (nextStart === undefined || command.tick < nextStart)
+  ));
+  if (explicitStop) return explicitStop.tick;
+  const automaticStop = matchStops?.[matchIndex];
+  if (automaticStop !== null && automaticStop !== undefined && Number.isFinite(Number(automaticStop))) {
+    return Number(automaticStop);
+  }
+  if (nextStart !== undefined) {
+    return Math.max(start, Math.min(totalTicks || nextStart - 1, nextStart - 1));
+  }
+  return Number(totalTicks || start);
+}
+
+export function collectLeagueInfo(tracker, {
+  selectedIndex,
+  totalTicks = 0,
+  goalTimes = [],
+  autoHalftimeOnly = false
+} = {}) {
   const result = tracker?.result?.();
-  if (!result) return { events: [], swap: null, teamByName: new Map(), matchStarts: [], commands: [], group: [], swaps: [] };
-  const { matchStarts, lastSeenTeams, teamsAtStop } = result;
+  if (!result) return { events: [], swap: null, teamByName: new Map(), matchStarts: [], commands: [], group: [], swaps: [], groupEnds: [], scoreSwaps: [] };
+  const { matchStarts, matchStops, lastSeenTeams, teamsAtStop } = result;
   const commands = prepareLeagueCommands(result.commands || []);
   const selectedStart = Number(matchStarts[selectedIndex] ?? 0);
   const selectedEnd = Number(totalTicks || 0);
@@ -424,17 +501,35 @@ export function collectLeagueInfo(tracker, { selectedIndex, totalTicks = 0, goal
     if (team === 'Red' || team === 'Blue') teamByName.set(name, team);
   }
 
-  const group = leagueGroupFor(selectedIndex, commands, matchStarts, goalTimes);
+  const group = leagueGroupFor(selectedIndex, commands, matchStarts, goalTimes, matchStops, {
+    autoHalftimeOnly
+  });
   const range = leagueGroupRange(group, commands, matchStarts, totalTicks);
+  const groupEnds = group.map(matchIndex => (
+    matchEndFor(matchIndex, commands, matchStarts, matchStops, totalTicks)
+  ));
   // Un !swap escrito con el partido ya en juego cambia de equipo al jugador,
   // pero no reetiqueta los goles ya marcados ni el marcador de la repetición.
-  // Solo los intercambios hechos antes de que arranque el juego (snapshot con
-  // gameTicks <= 0) actúan como cambio de orientación entre tiempos. Así un
-  // !swap a mitad de partido se detecta y se muestra, sin alterar el total.
-  const scoreSwaps = range.swaps.filter(command => {
+  // Los intercambios hechos antes de que arranque el juego (snapshot con
+  // gameTicks <= 0) actúan como cambio de orientación. Ahora también contamos
+  // los que ocurren después de que termina un tiempo y antes de que empiece el
+  // siguiente: al cerrarse el juego el snapshot conserva el tiempo anterior.
+  const openingSwaps = range.swaps.filter(command => {
     const gameTicks = Number(command.snapshot?.gameTicks);
     return Boolean(command.snapshot) && !(gameTicks > 0);
   });
+  const boundarySwaps = [];
+  for (let ordinal = 0; ordinal < group.length - 1; ordinal += 1) {
+    const previousEnd = Number(groupEnds[ordinal]);
+    const nextStart = Number(matchStarts[group[ordinal + 1]] ?? 0);
+    for (const command of range.swaps) {
+      if (isSwapKind(command.type) && command.tick > previousEnd && command.tick < nextStart) {
+        boundarySwaps.push(command);
+      }
+    }
+  }
+  const scoreSwaps = [...new Set([...openingSwaps, ...boundarySwaps])]
+    .sort((a, b) => a.tick - b.tick);
   // El swap que abre el segundo tiempo puede haberse escrito antes de que el
   // motor cree ese fragmento. En ese caso su snapshot pertenece al tiempo
   // anterior, así que preferimos el último swap real del grupo.
@@ -466,10 +561,12 @@ export function collectLeagueInfo(tracker, { selectedIndex, totalTicks = 0, goal
     } : null,
     teamByName,
     matchStarts: [...matchStarts],
+    matchStops: [...(matchStops || [])],
     commands,
     group,
     groupStart: range.start,
     groupEnd: range.end,
+    groupEnds,
     swaps: range.swaps,
     scoreSwaps,
     openingReset,
