@@ -22,6 +22,35 @@ static int get_player_index(struct hbr_game *g, uint32_t owner_id)
 	return -1;
 }
 
+// Guarda el último toque/disparo del balón. El id es estable aunque el
+// jugador cambie de equipo, se reordene la lista o salga de la sala.
+void hbr_game_note_touch(struct hbr_game *g, uint32_t owner_id)
+{
+	struct hbr_player *p = get_player(g, owner_id);
+	if (p == NULL) return;
+	g->last_touch_owner_id = p->owner_id;
+	g->last_touch_team = p->team;
+	snprintf(g->last_touch_name, sizeof(g->last_touch_name), "%s", p->name);
+}
+
+static void record_goal_author(struct hbr_game *g, enum hbr_team beneficiary)
+{
+	struct hbr_player *p = g->last_touch_owner_id
+		? get_player(g, g->last_touch_owner_id) : NULL;
+	g->last_goal_scorer_id = g->last_touch_owner_id;
+	g->last_goal_scorer_name[0] = '\0';
+	g->last_goal_scorer_team = p != NULL ? p->team : g->last_touch_team;
+	g->last_goal_own = false;
+	if (g->last_touch_owner_id != 0 || g->last_touch_name[0] != '\0') {
+		snprintf(g->last_goal_scorer_name, sizeof(g->last_goal_scorer_name),
+				"%s", p != NULL ? p->name : g->last_touch_name);
+		if (p != NULL) g->last_goal_scorer_team = p->team;
+		g->last_goal_own = g->last_touch_team != HBR_SPEC
+			&& g->last_goal_scorer_team != HBR_SPEC
+			&& g->last_goal_scorer_team != beneficiary;
+	}
+}
+
 static void remove_disc_at(struct hbr_game *g, int k)
 {
 	if (k < 0 || k >= g->n_discs) return;
@@ -46,6 +75,8 @@ static void disc_from_spawn(struct hbr_disc *d, const struct hbr_disc_spawn *s)
 	d->color = (int32_t)s->color;
 	d->c_mask = s->c_mask;
 	d->c_group = s->c_group;
+	d->owner_id = 0;
+	d->has_owner = false;
 }
 
 static void init_player_disc(struct hbr_game *g, struct hbr_player *p)
@@ -74,6 +105,8 @@ static void init_player_disc(struct hbr_game *g, struct hbr_player *p)
 	d->pos.y = 0;
 	d->speed.x = 0;
 	d->speed.y = 0;
+	d->owner_id = p->owner_id;
+	d->has_owner = true;
 }
 
 static hbr_vec spawn_position(const struct hbr_stadium *st, enum hbr_team team, int index)
@@ -91,6 +124,9 @@ static void kick_off(struct hbr_game *g)
 	struct hbr_disc *ball;
 	int red_n = 0, blue_n = 0;
 	g->rules_state = 0;
+	g->last_touch_owner_id = 0;
+	g->last_touch_name[0] = '\0';
+	g->last_touch_team = HBR_SPEC;
 	ball = &g->discs[g->ball_index];
 	disc_from_spawn(ball, &g->stadium.ball_physics);
 	ball->pos.x = 0; ball->pos.y = 0;
@@ -135,6 +171,10 @@ static void start_match(struct hbr_game *g)
 	g->kick_off_team = HBR_RED;
 	g->red_score = 0;
 	g->blue_score = 0;
+	g->last_goal_scorer_id = 0;
+	g->last_goal_scorer_name[0] = '\0';
+	g->last_goal_scorer_team = HBR_SPEC;
+	g->last_goal_own = false;
 	g->match_timer = 0;
 	g->pause_timer = 0;
 	kick_off(g);
@@ -226,6 +266,7 @@ void hbr_game_update(struct hbr_game *g)
 					ball->speed.x += bx * im;
 					ball->speed.y += by * im;
 				}
+				hbr_game_note_touch(g, p->owner_id);
 				p->auto_kick = false;
 			}
 		}
@@ -267,10 +308,12 @@ void hbr_game_update(struct hbr_game *g)
 		if (scored == HBR_RED) {
 			g->rules_state = 2;
 			g->kick_off_team = HBR_RED;
+			record_goal_author(g, HBR_BLUE);
 			g->blue_score++;
 		} else if (scored == HBR_BLUE) {
 			g->rules_state = 2;
 			g->kick_off_team = HBR_BLUE;
+			record_goal_author(g, HBR_RED);
 			g->red_score++;
 		}
 		if (g->rules_state == 2) {
@@ -465,8 +508,14 @@ void hbr_apply_event(struct hbr_game *g, const struct hbr_event *ev)
 		}
 		return;
 
+	case HBR_A_AVATAR: {
+		struct hbr_player *p = get_player(g, ev->sender_id);
+		if (p != NULL && ev->avatar.avatar != NULL)
+			snprintf(p->avatar, sizeof(p->avatar), "%s", ev->avatar.avatar);
+		return;
+	}
+
 	case HBR_A_CHAT:
-	case HBR_A_AVATAR:
 	case HBR_A_DESYNC:
 	case HBR_A_PING:
 	case HBR_A_HANDICAP:

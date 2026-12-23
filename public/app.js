@@ -25,12 +25,14 @@ const logoBusy = { red: false, blue: false };
 const logoJobs = { red: 0, blue: 0 };
 const modeOptions = Array.from(document.querySelectorAll('.mode-option'));
 const modeNote = $('modeNote');
+const pubModeInput = document.getElementById('analysisModePub');
 let selectedFile = null;
 let lastReport = null;
 let lastViewer = null;
 let lastShareId = '';
 let lastSavedMatchId = '';
-let leagueMode = false;
+let leagueMode = true;
+let pubMode = false;
 let lagTestResolver = null;
 let progressTimer = null;
 const API = '/api/replays/analyze';
@@ -76,6 +78,18 @@ function applyTheme(theme, { persist = false } = {}) {
 }
 
 applyTheme(currentTheme());
+
+/* La franja de Discord permanece sticky en la portada y solo se retira
+   mientras el usuario tiene una repetición abierta. */
+function setReplayViewActive(active) {
+  document.body.classList.toggle('has-active-replay', Boolean(active));
+}
+
+document.addEventListener('click', event => {
+  const homeLink = event.target.closest?.('a[href="#top"], a[href="/"]');
+  if (homeLink) setReplayViewActive(false);
+});
+
 if (themeToggle) {
   themeToggle.addEventListener('click', () => {
     applyTheme(currentTheme() === 'light' ? 'dark' : 'light', { persist: true });
@@ -137,12 +151,13 @@ function startServerProgress() {
   }, 420);
 }
 
-async function analyzeOnServer({ file, teamIdentity, leagueMode: isLeague, lagTest }) {
+async function analyzeOnServer({ file, teamIdentity, leagueMode: isLeague, pubMode: isPub, lagTest }) {
   const form = new FormData();
   form.append('file', file);
   form.append('redName', teamIdentity.redName || '');
   form.append('blueName', teamIdentity.blueName || '');
   form.append('leagueMode', isLeague ? '1' : '0');
+  form.append('pubMode', (isPub || Boolean(pubModeInput?.checked)) ? '1' : '0');
   form.append('lagTest', lagTest);
   if (teamIdentity.redLogo) form.append('redLogo', teamIdentity.redLogo);
   if (teamIdentity.blueLogo) form.append('blueLogo', teamIdentity.blueLogo);
@@ -566,25 +581,40 @@ function updateReviewAvailability() {
   reviewBtn.disabled = !selectedFile || logoBusy.red || logoBusy.blue;
 }
 
-function setLeagueMode(next) {
-  leagueMode = next === true || next === '1' || next === 1;
+function setAnalysisMode(mode) {
+  // MODO PARTIDO es el único análisis completo. Los valores antiguos "normal"
+  // y "league" se mantienen como alias por compatibilidad.
+  const next = mode === 'pub' ? 'pub' : 'match';
+  leagueMode = next === 'match';
+  pubMode = next === 'pub';
+  if (pubModeInput) pubModeInput.checked = next === 'pub';
   modeOptions.forEach(option => {
-    const active = (option.dataset.leagueMode === '1') === leagueMode;
+    const value = option.dataset.analysisMode === 'pub' ? 'pub' : 'match';
+    const active = value === next;
     option.classList.toggle('active', active);
     option.setAttribute('aria-checked', active ? 'true' : 'false');
     option.tabIndex = active ? 0 : -1;
   });
-  if (modeNote) modeNote.textContent = t('mode.note');
+  if (modeNote) {
+    modeNote.textContent = t(next === 'pub' ? 'mode.pubNote' : 'mode.matchNote');
+  }
+}
+
+function setLeagueMode(next) {
+  // Compatibilidad con llamadas antiguas: ya no existe un modo liga aparte.
+  setAnalysisMode(next === 'pub' ? 'pub' : 'match');
 }
 
 modeOptions.forEach((option, index) => {
-  option.addEventListener('click', () => setLeagueMode(option.dataset.leagueMode === '1'));
+  option.addEventListener('click', () => {
+    setAnalysisMode(option.dataset.analysisMode === 'pub' ? 'pub' : 'match');
+  });
   option.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
     const target = modeOptions[(index + direction + modeOptions.length) % modeOptions.length];
-    setLeagueMode(target.dataset.leagueMode === '1');
+    setAnalysisMode(target.dataset.analysisMode === 'pub' ? 'pub' : 'match');
     target.focus();
   });
 });
@@ -974,6 +1004,7 @@ function renderRosters(data) {
         [
           [t('stats.g'), player.goals ?? 0],
           [t('stats.a'), player.assists ?? 0],
+          [t('stats.og'), player.ownGoals ?? 0],
           [t('stats.shots'), player.shots ?? 0],
           [t('stats.passes'), player.passes ?? 0]
         ].forEach(([label, value]) => {
@@ -1252,6 +1283,7 @@ function renderHeatmap(data) {
     [
       [t('stats.g'), player.goals ?? 0],
       [t('stats.a'), player.assists ?? 0],
+      [t('stats.og'), player.ownGoals ?? 0],
       [t('stats.shots'), player.shots ?? 0],
       [t('heatmap.samples', { count: points.length }), '']
     ].forEach(([label, value]) => {
@@ -1378,7 +1410,9 @@ function renderLeaguePanel(data) {
       shell.append(empty);
     }
     const reset = league?.reset;
-    if (reset?.report) {
+    // El aviso de confirmación de !swap se retiró de la interfaz. Los
+    // reinicios !rr y los cambios manuales conservan su aviso.
+    if (reset?.report && reset.type !== 'swap') {
       const key = `${reset.tick}-${reset.time}`;
       if (dismissedSwapKey !== key) {
         const prompt = node('div', 'league-swap-prompt');
@@ -1587,6 +1621,7 @@ function renderReport(data, { scroll = true } = {}) {
     const numbers = [
       [t('stats.g'), player.goals ?? 0],
       [t('stats.a'), player.assists ?? 0],
+      [t('stats.og'), player.ownGoals ?? 0],
       [t('stats.shots'), player.shots ?? 0],
       [t('stats.passes'), player.passes ?? 0],
       [t('stats.kicks'), player.kicks ?? 0]
@@ -1666,6 +1701,7 @@ window.openSavedMatch = payload => {
     dismissedSwapKey = null;
     heatmapSelectedName = null;
     $('report').classList.remove('hidden');
+    setReplayViewActive(true);
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
     window.requestAnimationFrame(() => {
@@ -1755,6 +1791,7 @@ reviewBtn.addEventListener('click', async () => {
         file: selectedFile,
         teamIdentity,
         leagueMode,
+        pubMode,
         lagTest,
         onProgress: (fraction, phase) => {
           if (phase === 'finalize') {
@@ -1768,7 +1805,7 @@ reviewBtn.addEventListener('click', async () => {
     }
     if (!payload) {
       if (!progressTimer) startServerProgress();
-      payload = await analyzeOnServer({ file: selectedFile, teamIdentity, leagueMode, lagTest });
+      payload = await analyzeOnServer({ file: selectedFile, teamIdentity, leagueMode, pubMode, lagTest });
     }
     if (!payload?.ok || !payload?.report) throw new Error(t('error.invalidReport'));
     const addSaveWarning = message => {
@@ -1799,6 +1836,7 @@ reviewBtn.addEventListener('click', async () => {
     leagueFullReport = null;
     dismissedSwapKey = null;
     heatmapSelectedName = null;
+    setReplayViewActive(true);
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
     if (payload.matchSaved) document.dispatchEvent(new CustomEvent('vivet:matches-changed'));
@@ -1829,6 +1867,7 @@ $('newAnalysisBtn').addEventListener('click', () => {
   dismissedSwapKey = null;
   heatmapSelectedName = null;
   setRosterToggleState(false);
+  setReplayViewActive(false);
   window.loadViewer(null);
   $('report').classList.add('hidden');
   $('leaguePanel').classList.add('hidden');
@@ -1862,7 +1901,7 @@ $('rosterToggle')?.addEventListener('click', () => {
 document.addEventListener('vivet:language', () => {
   refreshFileUI();
   renderAllTeamLogos();
-  setLeagueMode(leagueMode);
+  setAnalysisMode(pubMode ? 'pub' : 'match');
   if (lastReport && !$('report').classList.contains('hidden')) {
     try { renderReport(lastReport, { scroll: false }); } catch (error) { console.warn('No se pudo actualizar el informe:', error); }
   }
@@ -1885,4 +1924,4 @@ syncTopNav();
 
 refreshFileUI();
 renderAllTeamLogos();
-setLeagueMode(false);
+setLeagueMode(true);

@@ -174,8 +174,54 @@ static void write_stadium(FILE *out, const struct hbr_stadium *st)
 			if (isfinite(seg->curve_dist)) json_number(out, seg->curve_dist);
 			else fputs("0", out);
 			fputc(',', out); json_color(out, seg->color);
+			fprintf(out, ",%u,%u,", seg->c_mask, seg->c_group);
+			json_number(out, seg->b_coef);
 			fputc(']', out);
 		}
+	}
+	fputs("],\"collisionSegments\":[", out);
+	{
+		int first = 1;
+		for (i = 0; i < st->n_segments; ++i) {
+			const struct hbr_segment *seg = &st->segments[i];
+			if (seg->v0 < 0 || seg->v1 < 0 ||
+					seg->v0 >= st->n_vertexes || seg->v1 >= st->n_vertexes)
+				continue;
+			if (!first) fputc(',', out);
+			first = 0;
+			fputc('[', out);
+			json_number(out, st->vertexes[seg->v0].x);
+			fputc(',', out); json_number(out, st->vertexes[seg->v0].y);
+			fputc(',', out); json_number(out, st->vertexes[seg->v1].x);
+			fputc(',', out); json_number(out, st->vertexes[seg->v1].y);
+			fputc(',', out);
+			if (isfinite(seg->curve_dist)) json_number(out, seg->curve_dist);
+			else fputs("0", out);
+			fprintf(out, ",%u,%u,", seg->c_mask, seg->c_group);
+			json_number(out, seg->b_coef);
+			fputc(']', out);
+		}
+	}
+	fputs("],\"vertices\":[", out);
+	for (i = 0; i < st->n_vertexes; ++i) {
+		const struct hbr_vertex *v = &st->vertexes[i];
+		if (i) fputc(',', out);
+		fputc('[', out);
+		json_number(out, v->x); fputc(',', out);
+		json_number(out, v->y); fputc(',', out);
+		json_number(out, v->b_coef);
+		fprintf(out, ",%u,%u]", v->c_mask, v->c_group);
+	}
+	fputs("],\"planes\":[", out);
+	for (i = 0; i < st->n_planes; ++i) {
+		const struct hbr_plane *pl = &st->planes[i];
+		if (i) fputc(',', out);
+		fputc('[', out);
+		json_number(out, pl->normal.x); fputc(',', out);
+		json_number(out, pl->normal.y); fputc(',', out);
+		json_number(out, pl->dist); fputc(',', out);
+		json_number(out, pl->b_coef);
+		fprintf(out, ",%u,%u]", pl->c_mask, pl->c_group);
 	}
 	fputs("]}", out);
 }
@@ -187,7 +233,12 @@ static void write_ball_disc(FILE *out, const struct hbr_disc *d)
 	json_frame_number(out, d->pos.y); fputc(',', out);
 	json_frame_number(out, d->radius); fputc(',', out);
 	json_color(out, d->color);
-	fputc(']', out);
+	fputc(',', out); json_number(out, d->speed.x);
+	fputc(',', out); json_number(out, d->speed.y);
+	fputc(',', out); json_number(out, d->damping);
+	fputc(',', out); json_number(out, d->b_coef);
+	fputc(',', out); json_number(out, d->inv_mass);
+	fprintf(out, ",%u,%u,0,0]", d->c_mask, d->c_group);
 }
 
 static void write_frame(FILE *out, uint32_t frame, int stadium_id, const struct hbr_game *g,
@@ -237,7 +288,13 @@ static void write_frame(FILE *out, uint32_t frame, int stadium_id, const struct 
 		json_frame_number(out, d->pos.y); fputc(',', out);
 		fprintf(out, "%d,", team);
 		json_frame_number(out, d->radius);
-		fputc(']', out);
+		fputc(',', out); json_number(out, d->speed.x);
+		fputc(',', out); json_number(out, d->speed.y);
+		fputc(',', out); json_number(out, d->damping);
+		fputc(',', out); json_number(out, d->b_coef);
+		fputc(',', out); json_number(out, d->inv_mass);
+		fputs(",\"\",", out); json_string(out, p->avatar);
+		fprintf(out, ",%d,%u,%u,0,0]", p->number, d->c_mask, d->c_group);
 	}
 	fputs("]}", out);
 }
@@ -273,8 +330,9 @@ int main(int argc, char **argv)
 	const struct hbr_game *game;
 	const struct hbr_goal_timestamp *goals;
 	const struct hbr_chat *chat;
+	const struct hbr_audit_event *audit;
 	const uint32_t *starts;
-	size_t goal_count, chat_count, start_count, i;
+	size_t goal_count, chat_count, audit_count, start_count, i;
 	struct stadium_list stadiums = {0};
 	struct name_list names = {0};
 	uint32_t total, frame, every;
@@ -302,6 +360,7 @@ int main(int argc, char **argv)
 		every *= 2;
 	goals = hbr_goal_timestamps(replay, &goal_count);
 	chat = hbr_chat_messages(replay, &chat_count);
+	audit = hbr_audit_events(replay, &audit_count);
 	starts = hbr_match_starts(replay, &start_count);
 
 	fputs("{\"format\":\"HBR\",\"version\":", stdout);
@@ -321,9 +380,15 @@ int main(int argc, char **argv)
 	fputs("],\"goals\":[", stdout);
 	for (i = 0; i < goal_count; ++i) {
 		if (i) fputc(',', stdout);
-		fprintf(stdout, "{\"frame\":%u,\"gameTicks\":%u,\"team\":\"%s\"}",
+		fprintf(stdout, "{\"frame\":%u,\"gameTicks\":%u,\"team\":\"%s\",\"scorer\":",
 				goals[i].frame, goals[i].game_ticks,
 				goals[i].team == HBR_RED ? "Red" : "Blue");
+		json_string(stdout, goals[i].scorer_name);
+		fputs(",\"scorerTeam\":", stdout);
+		json_string(stdout, goals[i].scorer_team == HBR_RED ? "Red" :
+				(goals[i].scorer_team == HBR_BLUE ? "Blue" : "Unknown"));
+		fprintf(stdout, ",\"scorerId\":%u,\"ownGoal\":%s}",
+				goals[i].scorer_id, goals[i].own_goal ? "true" : "false");
 	}
 	fputs("],\"chat\":[", stdout);
 	for (i = 0; i < chat_count; ++i) {
@@ -341,6 +406,36 @@ int main(int argc, char **argv)
 			json_string(stdout, line);
 		} else {
 			json_string(stdout, chat[i].text);
+		}
+		fputs("}", stdout);
+	}
+	fputs("],\"roomEvents\":[", stdout);
+	for (i = 0; i < audit_count; ++i) {
+		const struct hbr_audit_event *ev = &audit[i];
+		const char *kind = ev->kind == HBR_AUDIT_JOIN ? "join"
+				: ev->kind == HBR_AUDIT_QUIT ? "quit"
+				: ev->kind == HBR_AUDIT_KICK ? "kick"
+				: ev->kind == HBR_AUDIT_BAN ? "ban"
+				: ev->kind == HBR_AUDIT_ADMIN ? "admin"
+				: ev->kind == HBR_AUDIT_TEAM ? "team" : "pause";
+		if (i) fputc(',', stdout);
+		fputs("{\"tick\":", stdout);
+		fprintf(stdout, "%u", ev->frame);
+		fputs(",\"kind\":", stdout); json_string(stdout, kind);
+		fputs(",\"name\":", stdout); json_string(stdout, ev->name);
+		fprintf(stdout, ",\"playerId\":%u", ev->player_id);
+		fputs(",\"actorName\":", stdout); json_string(stdout, ev->actor_name);
+		fputs(",\"reason\":", stdout); json_string(stdout, ev->reason);
+		if (ev->kind == HBR_AUDIT_ADMIN) {
+			fputs(",\"action\":", stdout);
+			json_string(stdout, ev->value ? "grant" : "remove");
+		}
+		if (ev->kind == HBR_AUDIT_TEAM) {
+			fputs(",\"team\":", stdout);
+			json_string(stdout, ev->team == 1 ? "Red" : (ev->team == 2 ? "Blue" : "Spectators"));
+		}
+		if (ev->kind == HBR_AUDIT_PAUSE) {
+			fprintf(stdout, ",\"paused\":%s", ev->value ? "true" : "false");
 		}
 		fputs("}", stdout);
 	}

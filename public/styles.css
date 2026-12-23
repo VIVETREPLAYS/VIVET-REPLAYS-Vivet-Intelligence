@@ -3105,8 +3105,8 @@
 .viewer-goal-mark {
   position: absolute;
   top: 50%;
-  width: 14px;
-  height: 24px;
+  width: 12px;
+  height: 20px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -3122,8 +3122,8 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 3px;
-  height: 16px;
+  width: 2px;
+  height: 12px;
   border-radius: 2px;
   transform: translate(-50%, -50%);
   transition: transform .15s ease, filter .15s ease;
@@ -3147,8 +3147,6 @@
   transform: translate(-50%, -50%) scale(1.35);
   filter: brightness(1.25);
 }
-
-.viewer.is-original .viewer-tip { display: none; }
 
 /* ============================================================
    PULIDO VISUAL GENERAL
@@ -3281,7 +3279,7 @@ input:focus-visible {
 
 @media (max-width: 760px) {
   .topbar .top-status { padding-left: 12px; }
-  .viewer-goal-mark::before { width: 2px; height: 14px; }
+  .viewer-goal-mark::before { width: 1.5px; height: 10px; }
 }
 
 @media (max-width: 560px) {
@@ -4435,6 +4433,61 @@ body.is-share-page .report {
   box-shadow: none;
 }
 
+.viewer-view-extra {
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.viewer-view-auto {
+  padding: 6px 10px;
+  border: 1px solid rgba(57, 185, 237, .55);
+  border-radius: 8px;
+  background: rgba(10, 24, 38, .9);
+  color: #bff0ff;
+  font: 800 8px Orbitron, sans-serif;
+  letter-spacing: .6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: .18s;
+}
+
+.viewer-view-auto:hover,
+.viewer-view-auto:focus-visible {
+  border-color: rgba(232, 191, 106, .95);
+  color: #fff4d7;
+  outline: none;
+}
+
+.viewer-view-auto[aria-pressed="true"] {
+  border-color: rgba(232, 191, 106, .95);
+  background: linear-gradient(115deg, rgba(164, 119, 50, .9), rgba(246, 217, 143, .92), rgba(177, 129, 54, .9));
+  color: #111c28;
+}
+
+.viewer-extrap-label {
+  color: #e8bf6a;
+  font: 800 8px Orbitron, sans-serif;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.viewer-extrap-select {
+  padding: 5px 7px;
+  border: 1px solid rgba(126, 177, 213, .4);
+  border-radius: 8px;
+  background: rgba(10, 24, 38, .94);
+  color: #d8ecfb;
+  font: 800 8px Orbitron, sans-serif;
+  letter-spacing: .5px;
+  cursor: pointer;
+}
+
+.viewer-extrap-select:focus-visible {
+  outline: 2px solid rgba(57, 185, 237, .75);
+  outline-offset: 2px;
+}
+
 /* ============================================================
    Página de replay compartido: botón de entrada al sitio
    ============================================================ */
@@ -4479,6 +4532,11 @@ body.is-share-page .share-home-btn {
   .viewer-view-btn {
     min-width: 30px;
     padding: 5px 8px;
+  }
+
+  .viewer-view-auto,
+  .viewer-extrap-select {
+    padding: 5px 7px;
   }
 }
 

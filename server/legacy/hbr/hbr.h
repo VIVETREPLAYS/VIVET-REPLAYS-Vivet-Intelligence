@@ -15,6 +15,7 @@ extern "C" {
 #define HBR_MAX_SPAWN_DISCS 256
 #define HBR_MAX_DISCS    512
 #define HBR_MAX_PLAYERS  64
+#define HBR_MAX_AVATAR   8192
 
 // Team ids: 0 = spectator, 1 = red, 2 = blue.
 enum hbr_team { HBR_SPEC = 0, HBR_RED = 1, HBR_BLUE = 2 };
@@ -26,6 +27,12 @@ struct hbr_goal_timestamp {
 	// Reloj real de juego en ticks de 60 Hz. No incluye saques ni pausas.
 	uint32_t game_ticks;
 	enum hbr_team team;
+	// Autor real: último jugador que tocó o disparó al balón. El equipo
+	// beneficiario sigue siendo `team`; el autor puede ser el equipo rival.
+	uint32_t scorer_id;
+	char scorer_name[64];
+	enum hbr_team scorer_team;
+	bool own_goal;
 };
 
 struct hbr_chat {
@@ -41,6 +48,8 @@ struct hbr_disc {
 	double radius, b_coef, inv_mass, damping;
 	int32_t color;
 	uint32_t c_mask, c_group;
+	uint32_t owner_id; // id estable del jugador dueño (con has_owner)
+	bool has_owner;
 };
 
 struct hbr_vertex {
@@ -103,6 +112,7 @@ struct hbr_player {
 	int number;
 	int32_t input;
 	int disc_index;        // index into game->discs, or -1 when no disc
+	char avatar[HBR_MAX_AVATAR];
 };
 
 struct hbr_game {
@@ -121,6 +131,17 @@ struct hbr_game {
 	bool sim_active;
 	struct hbr_disc discs[HBR_MAX_DISCS]; int n_discs;
 	int ball_index;
+
+	// Último jugador que tocó o disparó el balón. Se guardan id, nombre y
+	// equipo para que un jugador expulsado no invalide la atribución.
+	uint32_t last_touch_owner_id;
+	char last_touch_name[64];
+	enum hbr_team last_touch_team;
+	// Autor y clasificación del último gol, leídos al registrar el timestamp.
+	uint32_t last_goal_scorer_id;
+	char last_goal_scorer_name[64];
+	enum hbr_team last_goal_scorer_team;
+	bool last_goal_own;
 
 	struct hbr_player players[HBR_MAX_PLAYERS]; int n_players;
 };
@@ -166,6 +187,30 @@ const uint32_t *hbr_match_starts(const struct hbr_replay *r, size_t *count);
 // Chat messages (frame, sender name, text), in chronological order, collected
 // when the replay is opened. *count receives the number of entries.
 const struct hbr_chat *hbr_chat_messages(const struct hbr_replay *r, size_t *count);
+
+// Acciones de sala auditables (entradas, salidas, expulsiones, baneos,
+// administradores, cambios de equipo y pausas), en orden cronológico.
+enum hbr_audit_kind {
+	HBR_AUDIT_JOIN = 0,
+	HBR_AUDIT_QUIT = 1,
+	HBR_AUDIT_KICK = 2,
+	HBR_AUDIT_BAN = 3,
+	HBR_AUDIT_ADMIN = 4,
+	HBR_AUDIT_TEAM = 5,
+	HBR_AUDIT_PAUSE = 6
+};
+struct hbr_audit_event {
+	uint32_t frame;
+	int kind;
+	uint32_t player_id;
+	char name[64];
+	char actor_name[64];
+	int value;          // admin concedido (1/0) o pausado (1/0)
+	int team;           // 0 espectadores, 1 rojo, 2 azul
+	char reason[64];
+};
+const struct hbr_audit_event *hbr_audit_events(const struct hbr_replay *r,
+		size_t *count);
 
 // Computes the arc center and radius of a curved segment. Returns false for a
 // straight segment (in which case the outputs are untouched).

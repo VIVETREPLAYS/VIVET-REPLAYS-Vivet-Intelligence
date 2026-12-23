@@ -27,9 +27,17 @@
       || normalized === 'league';
   }
 
-  function analyzeHbr2({ file, teamIdentity, leagueMode, lagTest, onProgress }) {
+  function normalizePubMode(value) {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : value;
+    return normalized === true || normalized === 1 || normalized === '1'
+      || normalized === 'true' || normalized === 'pub' || normalized === 'public'
+      || normalized === 'público' || normalized === 'publico';
+  }
+
+  function analyzeHbr2({ file, teamIdentity, leagueMode, pubMode, lagTest, onProgress }) {
     const league = normalizeLeagueMode(leagueMode);
-    const modeName = league ? 'Liga' : 'Normal';
+    const pub = normalizePubMode(pubMode);
+    const modeName = pub ? 'Pub' : (league ? 'Liga' : 'Normal');
     const fileMeta = { filename: file?.name || '', size: Number(file?.size) || 0 };
     const logFailure = (stage, error, extra = {}) => {
       console.error(`[VIVET Replays] Falló el análisis HBR2 local en Modo ${modeName}.`, {
@@ -147,6 +155,7 @@
             blueLogo: teamIdentity?.blueLogo || ''
           },
           leagueMode: league ? '1' : '0',
+          pubMode: pub ? '1' : '0',
           lagTest: lagTest || 'yes'
         }, [buffer]);
       }).catch(error => {

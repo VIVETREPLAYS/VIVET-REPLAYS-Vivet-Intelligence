@@ -117,6 +117,7 @@ function matchSummaryFromReport(report) {
     goals: (report.events || []).length,
     mvpName: report.mvp?.name,
     mvpRating: report.mvp?.rating,
+    mode: report.match.mode === 'pub' ? 'pub' : 'match',
     leagueMode: report.match.mode === 'league',
     leagueEvents: report.league?.commandCount || 0
   };
@@ -216,6 +217,7 @@ app.post('/api/replays/analyze', reserveAnalysisSlot, (req, res) => {
         size: req.file.size,
         teamIdentity,
         leagueMode: req.body?.leagueMode,
+        pubMode: req.body?.pubMode,
         lagTest: req.body?.lagTest
       });
 

@@ -216,6 +216,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       duration: entry.duration,
       mvpName: entry.mvpName,
       mvpRating: entry.mvpRating,
+      mode: entry.mode === 'pub' ? 'pub' : 'match',
       analyzedAt: entry.analyzedAt
     };
   }
@@ -363,6 +364,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       duration: Math.max(0, Number(summary?.duration) || 0),
       mvpName: safeText(summary?.mvpName, '—'),
       mvpRating: Number.isFinite(rating) ? rating : null,
+      mode: summary?.mode === 'pub' ? 'pub' : 'match',
       leagueMode: summary?.leagueMode === true,
       leagueEvents: Math.max(0, Math.trunc(Number(summary?.leagueEvents) || 0)),
       hasReplay,

@@ -12,6 +12,15 @@ export function codedError(code, message, status = 422) {
   return error;
 }
 
+async function replaySha256(bytes) {
+  try {
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return '';
+  }
+}
+
 export function safeText(value, fallback = '') {
   return typeof value === 'string' && value.trim() ? value.trim().slice(0, 80) : fallback;
 }
@@ -238,37 +247,80 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
     if (!item?.nick) continue;
     timeByNick.set(item.nick, (timeByNick.get(item.nick) || 0) + Math.max(0, Number(item.ticks || 0)));
   }
-  const ownByNick = new Map();
-  for (const goal of match.goals || []) {
-    const Scorer = typeof goal?.scorer === 'string' ? goal.scorer : '';
-    if (Scorer.endsWith(OWN_GOAL_SUFFIX)) {
-      const who = Scorer.slice(0, -OWN_GOAL_SUFFIX.length);
-      ownByNick.set(who, (ownByNick.get(who) || 0) + 1);
-    }
+  const oppositeTeam = team => (team === 'Red' ? 'Blue' : team === 'Blue' ? 'Red' : 'Unknown');
+  const goalRows = (match.goals || []).map(g => {
+    const rawScorer = typeof g.scorer === 'string' ? g.scorer : '';
+    const ownGoal = rawScorer.endsWith(OWN_GOAL_SUFFIX);
+    const scorer = safeText(ownGoal ? rawScorer.slice(0, -OWN_GOAL_SUFFIX.length) : rawScorer, 'Autor no identificado');
+    const assistRaw = !ownGoal && g.assist
+      ? (typeof g.assist === 'string' ? g.assist : g.assist.player)
+      : '';
+    // El equipo del autor en el instante del gol sale del beneficiario y de
+    // si el motor lo marcó como autogol. Así /swap, cambios de lado y la
+    // liga combinada no reatribuyen el tanto con la plantilla final.
+    const playerTeam = ownGoal ? oppositeTeam(g.for) : (g.for || 'Unknown');
+    return { rawScorer, ownGoal, scorer, assist: safeText(assistRaw, '') || null, team: g.for || null, playerTeam };
+  });
+  const playerTimeByNick = new Map();
+  for (const item of match.playerTime || []) {
+    if (!item?.nick) continue;
+    if (!playerTimeByNick.has(item.nick)) playerTimeByNick.set(item.nick, new Map());
+    const teams = playerTimeByNick.get(item.nick);
+    teams.set(item.team, (teams.get(item.team) || 0) + Math.max(0, Number(item.ticks || 0)));
   }
-  let players = (match.player || []).map(p => {
+  const eventTeamsByNick = new Map();
+  const addEventTeam = (nick, team) => {
+    if (!nick || (team !== 'Red' && team !== 'Blue')) return;
+    if (!eventTeamsByNick.has(nick)) eventTeamsByNick.set(nick, new Set());
+    eventTeamsByNick.get(nick).add(team);
+  };
+  for (const goal of goalRows) {
+    if (goal.scorer !== 'Autor no identificado') addEventTeam(goal.rawScorer, goal.playerTeam);
+    if (goal.assist) addEventTeam(goal.assist, goal.team);
+  }
+  const minutesFor = (ticks) => Math.round((ticks || 0) / 36) / 100;
+  const countGoals = (nick, team, ownGoal) => goalRows.filter(goal =>
+    goal.scorer === nick && goal.playerTeam === team && goal.ownGoal === ownGoal).length;
+  const countAssists = (nick, team) => goalRows.filter(goal =>
+    !goal.ownGoal && goal.assist === nick && goal.team === team).length;
+  const teamOrder = team => (team === 'Red' ? 0 : team === 'Blue' ? 1 : 2);
+  let players = [];
+  for (const p of match.player || []) {
     const rawNick = typeof p.nick === 'string' ? p.nick : '';
     const nick = safeText(rawNick, 'Jugador');
-    const team = teamOverride?.get?.(rawNick)
-      || (redNames.has(rawNick) ? 'Red' : blueNames.has(rawNick) ? 'Blue' : 'Unknown');
-    const player = {
-      nick,
-      team,
-      goals: Math.max(0, Number(p.goals || 0)),
-      assists: Math.max(0, Number(p.assists || 0)),
-      ownGoals: ownByNick.get(rawNick) || 0,
-      shots: countByNick(shots, rawNick),
-      passes: countByNick(passes, rawNick),
-      kicks: Math.max(0, Number(p.kicks || 0)),
-      minutes: Math.round((timeByNick.get(rawNick) || 0) / 36) / 100
-    };
-    const score = analyzeMvpScore(player);
-    return { ...player, rating: score.rating, indexScore: score.raw };
-  });
+    const timeTeams = playerTimeByNick.get(rawNick) || new Map();
+    let primaryTeam = teamOverride?.get?.(rawNick)
+      || (redNames.has(rawNick) ? 'Red' : blueNames.has(rawNick) ? 'Blue' : '');
+    if (!primaryTeam && timeTeams.size) {
+      primaryTeam = [...timeTeams.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    }
+    primaryTeam = primaryTeam === 'red' ? 'Red' : primaryTeam === 'blue' ? 'Blue' : (primaryTeam || 'Unknown');
+    const eventTeams = [...(eventTeamsByNick.get(rawNick) || [])].sort((a, b) => teamOrder(a) - teamOrder(b));
+    const rowTeams = eventTeams.length ? eventTeams : [primaryTeam];
+    const primaryRow = rowTeams.includes(primaryTeam) ? primaryTeam : rowTeams[0];
+    for (const team of rowTeams) {
+      const isPrimary = team === primaryRow;
+      const player = {
+        nick,
+        team,
+        // Los goles y asistencias se recalculan con el equipo del instante
+        // del tanto; un cambio de equipo puede producir una fila por lado.
+        goals: countGoals(rawNick, team, false),
+        assists: countAssists(rawNick, team),
+        ownGoals: countGoals(rawNick, team, true),
+        shots: isPrimary ? countByNick(shots, rawNick) : 0,
+        passes: isPrimary ? countByNick(passes, rawNick) : 0,
+        kicks: isPrimary ? Math.max(0, Number(p.kicks || 0)) : 0,
+        minutes: minutesFor(timeTeams.get(team) || timeTeams.get(team === 'Red' ? 'red' : 'blue') || (isPrimary ? timeByNick.get(rawNick) || 0 : 0))
+      };
+      const score = analyzeMvpScore(player);
+      players.push({ ...player, rating: score.rating, indexScore: score.raw });
+    }
+  }
   // Los espectadores o jugadores sin equipo no ensucian el informe.
   const withTeam = players.filter(p => p.team !== 'Unknown');
   const active = withTeam.length ? withTeam : players;
-  players = active.filter(p => p.minutes > 0 || p.goals + p.assists + p.shots + p.passes + p.kicks > 0);
+  players = active.filter(p => p.minutes > 0 || p.goals + p.assists + p.ownGoals + p.shots + p.passes + p.kicks > 0);
   const ranked = [...players].sort((a, b) => b.indexScore - a.indexScore);
   const mvp = ranked[0] && (ranked[0].goals + ranked[0].assists + ranked[0].shots + ranked[0].kicks > 0)
     ? { ...ranked[0], name: ranked[0].nick, method: 'Índice VIVET: goles, asistencias, tiros, pases y participación en el juego' }
@@ -284,11 +336,9 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
     const replayTick = Number(stamp?.replayTick);
     const gameTicks = Number(stamp?.gameTicks);
     const gameClockSec = Number(stamp?.gameClockSec);
-    const rawScorer = typeof g.scorer === 'string' ? g.scorer : '';
-    const ownGoal = rawScorer.endsWith(OWN_GOAL_SUFFIX);
-    const scorer = safeText(ownGoal ? rawScorer.slice(0, -OWN_GOAL_SUFFIX.length) : rawScorer, 'Autor no identificado');
-    const assistRaw = g.assist ? (typeof g.assist === 'string' ? g.assist : g.assist.player) : '';
-    const assist = safeText(assistRaw, '') || null;
+    const row = goalRows[i] || { scorer: 'Autor no identificado', ownGoal: false, assist: null, team: g.for || null, playerTeam: 'Unknown' };
+    const { scorer, ownGoal } = row;
+    const assist = ownGoal ? null : row.assist;
     const score = {
       red: startScore[0] + Number(g.currentScore?.[0] || 0),
       blue: startScore[1] + Number(g.currentScore?.[1] || 0)
@@ -303,6 +353,7 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
       gameClockSec: Number.isFinite(gameClockSec) ? gameClockSec : null,
       type: 'GOL',
       player: scorer,
+      playerTeam: row.playerTeam,
       assist,
       ownGoal,
       team: g.for || null,
@@ -361,21 +412,78 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
   };
 }
 
+// Un !rr inicia una partida nueva. El informe combinado conserva los goles y
+// las estadísticas del tramo anterior, pero el marcador visible debe volver a
+// 0-0 desde ese instante y contar solo los goles posteriores. Guardamos además
+// los ticks de reinicio para que el visor actualice el HUD sin esperar al
+// siguiente gol.
+function applyRrScoreResets(report, leagueInfo) {
+  if (!report || !leagueInfo) return;
+  const resetTicks = [...new Set((leagueInfo.events || [])
+    .filter(event => event.type === 'rr' && event.selected !== false)
+    .map(event => Number(event.tick))
+    .filter(Number.isFinite))]
+    .sort((a, b) => a - b);
+  if (!resetTicks.length) return;
+
+  const start = Array.isArray(report.match?.startScore) ? report.match.startScore : [0, 0];
+  let red = Math.max(0, Number(start[0]) || 0);
+  let blue = Math.max(0, Number(start[1]) || 0);
+  let resetIndex = 0;
+  const events = Array.isArray(report.events) ? report.events : [];
+  for (const event of events) {
+    const tick = Number(event.tick);
+    if (Number.isFinite(tick)) {
+      while (resetIndex < resetTicks.length && resetTicks[resetIndex] <= tick) {
+        red = 0;
+        blue = 0;
+        resetIndex += 1;
+      }
+    }
+    if (event.team === 'Blue') blue += 1;
+    else if (event.team === 'Red') red += 1;
+    event.score = { red, blue };
+    if (typeof event.description === 'string') {
+      event.description = event.description.replace(/ · \d+[–-]\d+$/, ` · ${red}–${blue}`);
+    }
+  }
+  while (resetIndex < resetTicks.length) {
+    red = 0;
+    blue = 0;
+    resetIndex += 1;
+  }
+
+  report.match.scoreResets = resetTicks;
+  report.match.redScore = red;
+  report.match.blueScore = blue;
+  report.match.replayRedScore = red;
+  report.match.replayBlueScore = blue;
+  const goalsStat = (report.teamStats || []).find(stat => stat.key === 'goals');
+  if (goalsStat) {
+    goalsStat.red = red;
+    goalsStat.blue = blue;
+  }
+}
+
 export async function analyzeHbr2Replay({
   bytes,
   filename,
   size,
   teamIdentity,
   leagueMode: leagueModeInput = '',
+  pubMode: pubModeInput = '',
   lagTest: lagTestInput = '',
   analyzeReplay,
   onProgress
 }) {
+  const fileSha256 = await replaySha256(bytes);
   const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const version = header.getUint32(4, false);
   const totalFrames = header.getUint32(8, false);
 
       const leagueMode = /^(1|true|liga|ligas|league)$/i.test(String(leagueModeInput || '').trim());
+      const pubMode = /^(1|true|pub|public|p[uú]blico)$/i.test(String(pubModeInput || '').trim());
+      const analysisMode = pubMode ? 'pub' : (leagueMode ? 'league' : 'normal');
       // Lag test de liga: por defecto se cuentan los goles de los primeros
       // 30 segundos. Solo cuando el usuario elige "No" se descarta ese tramo.
       const lagTestAnswer = String(lagTestInput || '').trim().toLowerCase();
@@ -433,8 +541,9 @@ export async function analyzeHbr2Replay({
       let selected = reports[selectedIndex];
       const fieldInfo = readFieldInfo(recorder.data.stadiums?.[0]);
       if (fieldInfo) reports.forEach(report => { report.field = fieldInfo; });
+      let leagueInfo = null;
       if (leagueTracker) {
-        const leagueInfo = collectLeagueInfo(leagueTracker, {
+        leagueInfo = collectLeagueInfo(leagueTracker, {
           selectedIndex,
           totalTicks: result.ticks,
           goalTimes: result.goalTimes || []
@@ -504,8 +613,11 @@ export async function analyzeHbr2Replay({
               viewerNames: recorder.data.names
             });
             applyTeamIdentity(report, teamIdentity);
-            report.match.mode = leagueMode ? 'league' : 'normal';
+            report.match.mode = analysisMode;
             report.match.leagueCombined = group.length > 1;
+            const groupStartTick = Number(leagueInfo.groupStart ?? leagueInfo.matchStarts?.[group[0]] ?? 0);
+            report.match.startTick = Math.max(0, Number.isFinite(groupStartTick) ? groupStartTick : 0);
+            report.match.startTime = report.match.startTick / 60;
             if (leagueMode) report.match.lagTest = skipFirst30s ? 'skipFirst30s' : 'countFirst30s';
             if (fieldInfo) report.field = fieldInfo;
             report.goalkeepers = detectGoalkeepers({
@@ -603,9 +715,25 @@ export async function analyzeHbr2Replay({
           Number(sound?.tick || 0) >= lagTestCutoffTick
         ));
       }
-      selected.match.mode = leagueMode ? 'league' : 'normal';
+      selected.match.mode = analysisMode;
+      applyRrScoreResets(selected, leagueInfo);
+      // El visor usa este tick para mostrar y saltar a tiempos relativos al
+      // partido seleccionado, no al inicio del archivo .hbr2 completo.
+      if (leagueInfo) {
+        for (let i = 0; i < reports.length; i += 1) {
+          if (Number.isFinite(Number(reports[i]?.match?.startTick))) continue;
+          const startTick = Number(leagueInfo.matchStarts?.[i] ?? 0);
+          reports[i].match.startTick = Math.max(0, Number.isFinite(startTick) ? startTick : 0);
+          reports[i].match.startTime = reports[i].match.startTick / 60;
+        }
+      }
+      if (!Number.isFinite(Number(selected.match.startTick))) {
+        selected.match.startTick = 0;
+        selected.match.startTime = 0;
+      }
       const engineName = 'HaxBall Replay Analyzer / @hbra/replay-core';
-      const fileInfo = { name: filename, bytes: size, format: 'HBR2' };
+      const fileInfo = { name: filename, bytes: size, format: 'HBR2', sha256: fileSha256 };
+      selected.match.fileSha256 = fileSha256;
       const analysisSummary = { statsVersion: result.statsVersion, ticks: result.ticks, simulateMs: Math.round(result.simulateMs || 0), eventCount: result.events };
 
   return {

@@ -92,6 +92,7 @@ struct hbr_event {
 		struct { bool paused; } pause;
 		struct { uint8_t count; uint8_t pings[256]; } ping;
 		struct { char text[192]; } chat;
+		struct { char *avatar; } avatar;
 	};
 };
 
@@ -118,10 +119,14 @@ struct hbr_replay {
 
 	struct hbr_chat *chat;
 	size_t n_chat;
+
+	struct hbr_audit_event *audit;
+	size_t n_audit;
 };
 
 // physics.c
 void hbr_sim_update(struct hbr_game *g);
+void hbr_game_note_touch(struct hbr_game *g, uint32_t owner_id);
 
 // game.c
 void hbr_game_update(struct hbr_game *g);

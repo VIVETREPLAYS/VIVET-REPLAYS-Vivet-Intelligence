@@ -29,10 +29,10 @@ function legacyTimeLabel(ticks) {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-// Los .hbr de Flash no guardan autor de goles ni estadísticas individuales.
-// Reconstruimos posiciones y marcador con el lector nativo, pero no inventamos
-// tiros, pases, posesión o valoraciones que el formato no contiene.
-async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simulateMs }) {
+// El lector nativo reconstruye posiciones, física, marcador y autores a partir
+// de la simulación del replay. No inventamos tiros, pases o posesión que el
+// formato no contiene; los goles y autogoles sí tienen autor y equipo exactos.
+async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simulateMs, leagueMode = '', pubMode = '' }) {
   const totalFrames = Math.max(0, Number(parsed.totalFrames) || 0);
   const initial = Array.isArray(parsed.initialScore) ? parsed.initialScore : [0, 0];
   const startScore = [Number(initial[0]) || 0, Number(initial[1]) || 0];
@@ -41,7 +41,15 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
   const matchGoals = (parsed.goals || []).map(goal => {
     if (goal.team === 'Red') red += 1;
     else blue += 1;
-    return { for: goal.team === 'Red' ? 'Red' : 'Blue', currentScore: [red, blue] };
+    const ownGoal = Boolean(goal.ownGoal);
+    const rawScorer = typeof goal.scorer === 'string' ? goal.scorer.trim() : '';
+    return {
+      for: goal.team === 'Red' ? 'Red' : 'Blue',
+      currentScore: [red, blue],
+      scorer: rawScorer ? `${rawScorer}${ownGoal ? ' (own goal)' : ''}` : '',
+      ownGoal,
+      assist: null
+    };
   });
   const redTeam = [];
   const blueTeam = [];
@@ -71,7 +79,12 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
     scoreBlue: blue,
     gameTicks: totalFrames,
     goals: matchGoals,
-    player: [],
+    // El autor de cada gol ya viene resuelto por el lector nativo; estas
+    // entradas permiten que normalizeMatch aplique la misma atribución,
+    // autogoles y separación por equipo instantáneo que en .hbr2.
+    player: (parsed.players || [])
+      .filter(player => player?.name)
+      .map(player => ({ nick: player.name, goals: 0, assists: 0, kicks: 0 })),
     shots: [],
     passes: [],
     playerTime: []
@@ -97,14 +110,19 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
     matchStarts: Array.isArray(parsed.matchStarts) ? parsed.matchStarts : []
   };
   report.mvp = null;
-  report.players = [];
+  // normalizeMatch ya construyó las filas individuales con goles, asistencias
+  // y autogoles del lector nativo; no las descartamos al adaptar el informe.
   report.teamStats = [];
   report.goalkeepers = { red: { '1T': null, '2T': null }, blue: { '1T': null, '2T': null } };
   report.replayFrames = [];
   report.playerNames = [];
   report.match.duration = totalFrames / 60;
   report.match.frames = totalFrames;
-  report.match.mode = 'normal';
+  const isLeague = leagueMode === true || leagueMode === 1 || leagueMode === '1'
+    || leagueMode === 'true' || leagueMode === 'liga' || leagueMode === 'league';
+  const isPub = pubMode === true || pubMode === 1 || pubMode === '1'
+    || pubMode === 'true' || pubMode === 'pub';
+  report.match.mode = isPub ? 'pub' : (isLeague ? 'league' : 'normal');
   report.engine = 'HaxBall Flash Replay (.hbr) / hbr-reader';
   report.engineMeta = {
     statsVersion: 0,
@@ -127,6 +145,7 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
     frames: viewerFrames,
     names: parsed.names || {},
     chat: Array.isArray(parsed.chat) ? parsed.chat : [],
+    roomEvents: Array.isArray(parsed.roomEvents) ? parsed.roomEvents : [],
     sounds: (parsed.goals || []).map(goal => ({
       tick: goal.frame,
       type: 'goal',
@@ -161,6 +180,7 @@ export async function analyzeReplayUpload({
   size,
   teamIdentity,
   leagueMode: leagueModeInput = '',
+  pubMode: pubModeInput = '',
   lagTest: lagTestInput = ''
 }) {
   const bytes = new Uint8Array(buffer);
@@ -177,7 +197,9 @@ export async function analyzeReplayUpload({
       size,
       parsed,
       teamIdentity,
-      simulateMs: Date.now() - started
+      simulateMs: Date.now() - started,
+      leagueMode: leagueModeInput,
+      pubMode: pubModeInput
     });
   }
 
@@ -189,6 +211,7 @@ export async function analyzeReplayUpload({
     size,
     teamIdentity,
     leagueMode: leagueModeInput,
+    pubMode: pubModeInput,
     lagTest: lagTestInput
   });
 }

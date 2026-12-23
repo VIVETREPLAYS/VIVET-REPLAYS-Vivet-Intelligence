@@ -225,7 +225,12 @@
     duration.append(el('small', '', t('matches.duration')), el('b', '', formatDuration(match.duration)));
     const goals = el('div', 'match-meta-item');
     goals.append(el('small', '', t('matches.goals')), el('b', '', String(match.goals ?? 0)));
-    meta.append(mvp, rating, duration, goals);
+    const reviewMode = el('div', 'match-meta-item is-mode');
+    reviewMode.append(
+      el('small', '', t('matches.reviewMode')),
+      el('b', '', t(match.mode === 'pub' ? 'mode.pub' : 'mode.match'))
+    );
+    meta.append(mvp, rating, duration, goals, reviewMode);
 
     const note = el('p', 'match-action-note');
     note.setAttribute('role', 'status');

@@ -25,6 +25,13 @@ self.onmessage = async event => {
     || normalizedMode === '1' || normalizedMode === 'true'
     || normalizedMode === 'liga' || normalizedMode === 'ligas'
     || normalizedMode === 'league';
+  const normalizedPubMode = typeof data.pubMode === 'string'
+    ? data.pubMode.trim().toLowerCase()
+    : data.pubMode;
+  const pubMode = normalizedPubMode === true || normalizedPubMode === 1
+    || normalizedPubMode === '1' || normalizedPubMode === 'true'
+    || normalizedPubMode === 'pub' || normalizedPubMode === 'public'
+    || normalizedPubMode === 'público' || normalizedPubMode === 'publico';
   try {
     if (!(data.buffer instanceof ArrayBuffer)) {
       throw codedError('invalid_header', 'No se pudo leer el archivo seleccionado.', 400);
@@ -45,6 +52,7 @@ self.onmessage = async event => {
       size: data.size,
       teamIdentity,
       leagueMode,
+      pubMode,
       lagTest: data.lagTest,
       onProgress: (fraction, phase) => {
         self.postMessage({ id: data.id, type: 'progress', fraction, phase });
@@ -54,8 +62,9 @@ self.onmessage = async event => {
   } catch (error) {
     // El cliente registra este error; también lo dejamos en la consola del
     // worker para saber si falló el recorrido Normal o el de Liga.
-    console.error(`[VIVET Replays] Falló el análisis .hbr2 en el worker (${leagueMode ? 'Liga' : 'Normal'}).`, {
-      mode: leagueMode ? 'Liga' : 'Normal',
+    const modeName = pubMode ? 'Pub' : (leagueMode ? 'Liga' : 'Normal');
+    console.error(`[VIVET Replays] Falló el análisis .hbr2 en el worker (${modeName}).`, {
+      mode: modeName,
       filename: data.filename || '',
       size: data.size,
       code: error?.code || 'client_analysis_failed'

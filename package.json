@@ -7,8 +7,8 @@
     "postinstall": "node scripts/install-engine.js",
     "setup:engine": "node scripts/install-engine.js",
     "build:client-engine": "node scripts/build-client-engine.js",
-    "start": "node --max-old-space-size=380 server/server.js",
-    "dev": "node --watch --max-old-space-size=380 server/server.js"
+    "start": "node --max-old-space-size=2048 server/server.js",
+    "dev": "node --watch --max-old-space-size=2048 server/server.js"
   },
   "engines": {
     "node": ">=20"

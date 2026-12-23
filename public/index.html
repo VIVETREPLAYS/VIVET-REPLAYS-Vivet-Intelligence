@@ -5,13 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#050d19">
   <title>VIVET Replays | Analizador de replays de HaxBall</title>
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/vivet-favicon-32.png?v=20261223-1">
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/vivet-favicon-64.png?v=20261223-1">
+  <link rel="icon" type="image/png" sizes="192x192" href="/assets/vivet-favicon-192.png?v=20261223-1">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png?v=20261223-1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=DM+Sans:wght@400;500;600;700;800&family=Orbitron:wght@500;600;700;800;900&display=swap" rel="stylesheet">
   <script src="/theme-init.js"></script>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/insights.css">
+  <link rel="stylesheet" href="/styles.css?v=20261223-5">
+  <link rel="stylesheet" href="/insights.css?v=20261223-20">
   <meta name="google-site-verification" content="_zbCjBvcvCPTDU5TUVEzRf1ew9B2KnUz8TxngKfgSQc" />
 </head>
 <body>
@@ -20,15 +23,31 @@
 
   <div class="community-strip">
     <a class="community-link" href="https://discord.gg/3rCghPgWbA" target="_blank" rel="noopener noreferrer">
-      <svg class="community-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.078.037c-.211.375-.445.865-.609 1.25a18.27 18.27 0 0 0-5.487 0c-.163-.393-.406-.874-.618-1.25a.077.077 0 0 0-.078-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.028C.533 9.046-.319 13.58.099 18.058a.082.082 0 0 0 .031.056c2.053 1.508 4.042 2.423 5.993 3.03a.078.078 0 0 0 .084-.028c.462-.63.873-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 12.68 12.68 0 0 1-1.873-.892.077.077 0 0 1-.007-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .077-.011c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.197.373.292a.077.077 0 0 1-.007.127 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.363 1.225 1.993a.076.076 0 0 0 .084.029c1.961-.607 3.95-1.522 6.002-3.03a.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.029ZM8.02 15.331c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.211 0 2.176 1.095 2.157 2.419 0 1.333-.956 2.419-2.157 2.419Zm7.975 0c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.419 0 1.333-.946 2.419-2.157 2.419Z"/></svg>
-      <span data-i18n="community.join">Comunidad de VIVET en Discord</span>
-      <span class="community-arrow" aria-hidden="true">↗</span>
+      <span class="community-sr" data-i18n="community.join">Comunidad de VIVET en Discord</span>
+      <span class="community-garland community-garland-top" aria-hidden="true">
+        <i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i><i style="--i:12"></i><i style="--i:13"></i><i style="--i:14"></i>
+      </span>
+      <span class="community-stage" aria-hidden="true">
+        <span class="community-scene community-scene-one">
+          <span class="community-scene-text" data-i18n="community.scene1">¿BUSCAS UNA COMUNIDAD DE HAXBALL ACTIVA?</span>
+        </span>
+        <span class="community-scene community-scene-two">
+          <span class="community-icon-chip" aria-hidden="true">
+            <svg class="community-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.078.037c-.211.375-.445.865-.609 1.25a18.27 18.27 0 0 0-5.487 0c-.163-.393-.406-.874-.618-1.25a.077.077 0 0 0-.078-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.028C.533 9.046-.319 13.58.099 18.058a.082.082 0 0 0 .031.056c2.053 1.508 4.042 2.423 5.993 3.03a.078.078 0 0 0 .084-.028c.462-.63.873-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 12.68 12.68 0 0 1-1.873-.892.077.077 0 0 1-.007-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .077-.011c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.197.373.292a.077.077 0 0 1-.007.127 12.3 12.3 0 0 1-1.873.891.077.077 0 0 0-.04.107c.36.698.772 1.363 1.225 1.993a.076.076 0 0 0 .084.029c1.961-.607 3.95-1.522 6.002-3.03a.077.077 0 0 0 .031-.055c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.029ZM8.02 15.331c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.211 0 2.176 1.095 2.157 2.419 0 1.333-.956 2.419-2.157 2.419Zm7.975 0c-1.183 0-2.157-1.086-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.095 2.157 2.419 0 1.333-.946 2.419-2.157 2.419Z"/></svg>
+          </span>
+          <span class="community-scene-text" data-i18n="community.scene2">¡ÚNETE AL SERVIDOR DE HAXBALL MÁS GRANDE DE NORTEAMÉRICA! ↗</span>
+        </span>
+      </span>
+      <span class="community-garland community-garland-bottom" aria-hidden="true">
+        <i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i style="--i:6"></i><i style="--i:7"></i><i style="--i:8"></i><i style="--i:9"></i><i style="--i:10"></i><i style="--i:11"></i><i style="--i:12"></i><i style="--i:13"></i><i style="--i:14"></i>
+      </span>
+      <span class="community-progress" aria-hidden="true"><i></i></span>
     </a>
   </div>
 
   <header class="topbar">
     <a class="brand" href="#top">
-      <span class="brand-mark">V</span>
+      <span class="brand-mark"><img class="brand-emblem" src="/assets/vivet-logo.webp" alt="" width="64" height="64" onerror="this.onerror=null;this.src='https://cdn.discordapp.com/icons/1456729367496622247/a_aa0d7293e9c45332e05a8b88dcdc6908.webp?size=2048&amp;animated=true'"></span>
       <span><b>VIVET</b><small>REPLAYS</small></span>
     </a>
 
@@ -96,7 +115,7 @@
       <div class="section-head analyzer-head">
         <div class="eyebrow" data-i18n="analyzer.eyebrow">ANALIZADOR HBR2</div>
         <h2 data-i18n-html="analyzer.title">ANALIZA TU <em>REPLAY</em></h2>
-        <p data-i18n="analyzer.description">Sube tu archivo HBR2 o HBR y elige entre modo normal y modo liga.</p>
+        <p data-i18n="analyzer.description">Sube tu archivo HBR2 o HBR y elige MODO COMPLETO o MODO PUB.</p>
         <div class="analyzer-steps" aria-hidden="true">
           <span data-i18n-html="analyzer.step1"><b>01</b> IMPORTA</span>
           <i></i>
@@ -138,24 +157,25 @@
                 <span class="mode-picker-hint" data-i18n="mode.hint">Elige cómo leer la repetición</span>
               </div>
               <div class="mode-options">
-                <button class="mode-option active" type="button" role="radio" aria-checked="true" data-league-mode="0">
+                <button class="mode-option active" type="button" role="radio" aria-checked="true" data-league-mode="1" data-analysis-mode="match">
                   <span class="mode-icon" aria-hidden="true">▶</span>
                   <span class="mode-copy">
-                    <b data-i18n="mode.normal">MODO NORMAL</b>
-                    <small data-i18n="mode.normalHint">Análisis clásico de partido</small>
+                    <b data-i18n="mode.match">MODO COMPLETO</b>
+                    <small data-i18n="mode.matchHint">Análisis completo: detecta !rr, !swap, informe y Modo DT</small>
                   </span>
                   <span class="mode-radio" aria-hidden="true"></span>
                 </button>
-                <button class="mode-option" type="button" role="radio" aria-checked="false" data-league-mode="1">
-                  <span class="mode-icon is-league" aria-hidden="true">⚡</span>
+                <button class="mode-option" type="button" role="radio" aria-checked="false" data-league-mode="0" data-analysis-mode="pub">
+                  <span class="mode-icon is-pub" aria-hidden="true">⚖</span>
                   <span class="mode-copy">
-                    <b data-i18n="mode.league">MODO LIGA</b>
-                    <small data-i18n="mode.leagueHint">Detecta !rr, !swap y cambios manuales</small>
+                    <b data-i18n="mode.pub">MODO PUB</b>
+                    <small data-i18n="mode.pubHint">Auditoría de salas públicas: autogoles, quits, admin y chat</small>
                   </span>
                   <span class="mode-radio" aria-hidden="true"></span>
                 </button>
               </div>
-              <p class="mode-note" id="modeNote" data-i18n="mode.note">El modo liga activa el motor de comandos, los reinicios y el cambio de marcadores por !swap.</p>
+              <input hidden type="radio" name="analysisMode" id="analysisModePub" value="pub" tabindex="-1" aria-hidden="true">
+              <p class="mode-note" id="modeNote" data-i18n="mode.matchNote">El Modo Completo activa el análisis completo: comandos !rr y !swap, informe, estadísticas y Modo DT.</p>
             </div>
           </div>
 
@@ -249,16 +269,52 @@
         <div class="eyebrow" data-i18n="report.eyebrow">02 / INFORME DEL PARTIDO</div>
         <h2 data-i18n-html="report.title">INFORME DEL <em>PARTIDO</em></h2>
         <p id="reportMeta">Análisis completado</p>
-        <div class="report-head-tools">
-          <button class="report-copy-stats" id="copyStatsBtn" type="button">
-            <span class="report-copy-icon" aria-hidden="true">⧉</span>
-            <span data-i18n="report.copyStats">COPIAR ESTADÍSTICAS DEL PARTIDO</span>
-          </button>
-          <span class="report-copy-status" id="copyStatsStatus" role="status" aria-live="polite"></span>
-        </div>
       </div>
 
       <div class="league-panel hidden" id="leaguePanel" aria-live="polite"></div>
+
+      <div class="pub-panel hidden" id="pubPanel" aria-live="polite">
+        <div class="pub-shell">
+          <div class="pub-head">
+            <div class="pub-title-wrap">
+              <span class="pub-badge" data-i18n="pub.badge">AUDITORÍA DE SALA PÚBLICA</span>
+              <h3 data-i18n="pub.title">PANEL DE MODERACIÓN</h3>
+              <p data-i18n="pub.hint">Autogoles, salidas, expulsiones, baneos, acciones de admin y toxicidad en una línea de tiempo verificable.</p>
+            </div>
+            <div class="pub-head-tools">
+              <div class="pub-summary" id="pubSummary"></div>
+              <button class="pub-panel-toggle" id="pubPanelToggle" type="button" aria-expanded="true" aria-controls="pubPanelBody" data-i18n="pub.hidePanel">Ocultar panel</button>
+            </div>
+          </div>
+          <div class="pub-body" id="pubPanelBody">
+          <section class="pub-follow" aria-labelledby="pubFollowTitle">
+            <div class="pub-follow-head">
+              <span class="pub-follow-kicker" id="pubFollowTitle" data-i18n="pub.followLabel">SEGUIR JUGADOR</span>
+              <p data-i18n="pub.followHint">Elige un jugador para abrir su ficha cronológica completa del partido.</p>
+            </div>
+            <div class="pub-toolbar">
+              <label class="pub-filter-label" for="pubPlayerFilter" data-i18n="pub.playerLabel">JUGADOR</label>
+              <select id="pubPlayerFilter" class="pub-player-select">
+                <option value="" data-i18n="pub.allPlayers">TODA LA SALA</option>
+              </select>
+              <button class="pub-copy" id="pubCopyButton" type="button" data-i18n="pub.copyEvidence">COPIAR / DESCARGAR EVIDENCIA PNG</button>
+              <span class="pub-copy-status" id="pubCopyStatus" role="status"></span>
+            </div>
+            <div class="pub-follow-summary" id="pubPlayerSummary" aria-live="polite" hidden></div>
+            <form class="pub-message-search" id="pubMessageSearch" hidden>
+              <label for="pubMessageSearchInput" data-i18n="pub.messageSearchLabel">Buscar mensaje:</label>
+              <div class="pub-message-search-row">
+                <input id="pubMessageSearchInput" type="search" autocomplete="off" spellcheck="false" data-i18n-placeholder="pub.messageSearchPlaceholder" placeholder="Escribe parte del mensaje..." />
+                <button type="submit" data-i18n="pub.messageSearchAction">BUSCAR</button>
+              </div>
+              <p class="pub-message-search-status" id="pubMessageSearchStatus" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+          <div class="pub-activity" id="pubActivity"></div>
+          <div class="pub-audit-list" id="pubAuditList"></div>
+          </div>
+        </div>
+      </div>
 
       <div class="viewer hidden" id="viewer">
         <div class="viewer-mode-bar">
@@ -276,12 +332,28 @@
             <button type="button" class="viewer-view-btn active" data-view-cam="1" aria-pressed="true">1</button>
             <button type="button" class="viewer-view-btn" data-view-cam="2" aria-pressed="false">2</button>
             <button type="button" class="viewer-view-btn" data-view-cam="3" aria-pressed="false">3</button>
+            <button type="button" class="viewer-view-btn" data-view-cam="4" aria-pressed="false" aria-disabled="true" disabled>4</button>
+            <button type="button" class="viewer-view-btn" data-view-cam="5" aria-pressed="false" aria-disabled="true" disabled>5</button>
+          </div>
+          <div class="viewer-view-group viewer-view-extra">
+            <button id="viewerCamAuto" type="button" class="viewer-view-auto" aria-pressed="true" data-i18n="viewer.zoomAutoOff">Desactivar zoom automático</button>
+            <label class="viewer-extrap-label" for="viewerExtrapolation" data-i18n="viewer.extrapolation">EXTRAPOLACIÓN</label>
+            <select id="viewerExtrapolation" class="viewer-extrap-select" data-i18n-aria-label="viewer.extrapolationAria">
+              <option value="0">0 ms</option>
+              <option value="50">50 ms</option>
+              <option value="100">100 ms</option>
+              <option value="150">150 ms</option>
+              <option value="200">200 ms</option>
+            </select>
           </div>
         </div>
         <div class="viewer-stage" id="viewerStage">
           <div class="viewer-stage-visual" id="viewerVisual">
             <canvas id="pitchCanvas" aria-label="Repetición animada del partido" data-i18n-aria-label="viewer.canvasAria"></canvas>
             <canvas id="coachCanvas" class="coach-canvas" aria-hidden="true" hidden></canvas>
+            <div class="viewer-chat-overlay" id="viewerChatOverlay" role="log" aria-live="off" aria-label="Chat flotante de la repetición" data-i18n-aria-label="viewer.chatOverlayAria" hidden>
+              <div class="viewer-chat-overlay-list" id="viewerChatOverlayList"></div>
+            </div>
             <div class="viewer-hud viewer-scoreboard" id="viewerScoreboard" aria-live="off">
               <div class="hud-team hud-red">
                 <img class="hud-logo hidden" id="hudRedLogo" alt="">
@@ -304,14 +376,17 @@
                 <span class="viewer-pause-text" data-i18n="viewer.pausedTitle">PARTIDO EN PAUSA</span>
               </div>
             </div>
-            <div class="viewer-game-pause-overlay" id="viewerGamePauseOverlay" role="status" aria-live="polite" aria-hidden="true">
-              <div class="viewer-game-pause-banner">
-                <span class="viewer-game-pause-ornament" aria-hidden="true"></span>
-                <span class="viewer-game-pause-text" data-i18n="viewer.gamePausedTitle">EL PARTIDO FUE PAUSADO</span>
-                <span class="viewer-game-pause-ornament" aria-hidden="true"></span>
+            <div class="viewer-league-alert is-pause viewer-game-pause-alert hidden" id="viewerGamePauseAlert" role="status" aria-live="polite">
+              <span class="viewer-league-alert-icon" aria-hidden="true">⏸</span>
+              <div class="viewer-league-alert-copy">
+                <b data-i18n="viewer.gamePausedTitle">EL PARTIDO FUE PAUSADO</b>
+                <p id="viewerGamePauseText"></p>
               </div>
             </div>
             <button class="viewer-audio-hint" id="viewerAudioHint" type="button" data-i18n="viewer.audioHint">TOCA PARA ACTIVAR EL SONIDO</button>
+            <button class="viewer-fs-btn" id="viewerFullscreen" type="button" title="Pantalla completa" aria-label="Pantalla completa" data-i18n-title="viewer.fullscreen" data-i18n-aria-label="viewer.fullscreenAria">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+            </button>
             <div class="viewer-tip" id="viewerTip" data-i18n="viewer.tip">ESPACIO: pausar · M: silenciar</div>
             <div class="viewer-export-hud" id="viewerExportHud" role="status" aria-live="polite" hidden>
               <div class="viewer-export-hud-head">
@@ -368,49 +443,88 @@
             <button id="coachClear" class="coach-clear" type="button" data-i18n="coach.clear">Limpiar pizarra</button>
           </div>
           <div class="viewer-bar" id="viewerBar">
-            <button id="viewerPlay" type="button" aria-label="Pausar repetición" data-i18n-aria-label="viewer.pauseAria">Pausar</button>
-            <span id="viewerTime">0:00</span>
-            <div class="viewer-seek-wrap">
-              <div id="viewerGoalTrack" class="viewer-goal-track"></div>
-              <input id="viewerSeek" type="range" min="0" value="0" aria-label="Posición del partido" data-i18n-aria-label="viewer.seekAria">
+            <div class="viewer-timeline-row">
+              <span class="viewer-time viewer-time-current" id="viewerTime">0:00</span>
+              <div class="viewer-seek-wrap" id="viewerSeekWrap">
+                <div id="viewerGoalTrack" class="viewer-goal-track"></div>
+                <input id="viewerSeek" type="range" min="0" value="0" aria-label="Posición del partido" data-i18n-aria-label="viewer.seekAria">
+                <span class="viewer-seek-preview" id="viewerSeekPreview" aria-hidden="true">0:00</span>
+              </div>
+              <span class="viewer-time viewer-time-total" id="viewerDuration">0:00</span>
             </div>
-            <select id="viewerSpeed" aria-label="Velocidad" data-i18n-aria-label="viewer.speedAria">
-              <option value="0.5">0.5x</option>
-              <option value="1" selected>1x</option>
-              <option value="2">2x</option>
-              <option value="4">4x</option>
-            </select>
-            <button id="viewerMute" type="button" aria-pressed="false" aria-label="Silenciar partido" data-i18n-aria-label="viewer.muteAria">SILENCIAR PARTIDO</button>
-            <div class="viewer-export">
-              <button id="viewerExportToggle" class="viewer-export-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="viewerExportMenu" data-i18n="viewer.export.button" data-i18n-aria-label="viewer.export.buttonAria">Exportar video</button>
-              <div class="viewer-export-menu" id="viewerExportMenu" role="menu" aria-label="Opciones para exportar video" data-i18n-aria-label="viewer.export.menuAria" hidden>
-                <span class="viewer-export-title" data-i18n="viewer.export.title">¿QUÉ QUIERES EXPORTAR?</span>
-                <button class="viewer-export-option" id="viewerExportNow" type="button" role="menuitem">
-                  <span class="viewer-export-option-icon viewer-export-option-icon-rec" aria-hidden="true"></span>
-                  <span class="viewer-export-option-copy">
-                    <b data-i18n="viewer.export.now">Grabar clip desde ahora</b>
-                    <small data-i18n="viewer.export.nowHint">Graba en tiempo real hasta que pulses detener.</small>
+            <div class="viewer-controls-row">
+              <div class="viewer-controls-left">
+                <button id="viewerPlay" class="viewer-action viewer-play" type="button" aria-label="Pausar repetición" data-i18n-aria-label="viewer.pauseAria">
+                  <span class="viewer-action-icon viewer-play-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12 8 5.2z"/></svg>
                   </span>
-                </button>
-                <button class="viewer-export-option" id="viewerExportFull" type="button" role="menuitem">
-                  <span class="viewer-export-option-icon" aria-hidden="true">↺</span>
-                  <span class="viewer-export-option-copy">
-                    <b data-i18n="viewer.export.full">Exportar partido completo</b>
-                    <small data-i18n="viewer.export.fullHint">Desde 0:00 hasta el final; se descarga al terminar.</small>
+                  <span class="viewer-action-icon viewer-pause-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z"/></svg>
                   </span>
+                  <span class="viewer-action-label" id="viewerPlayLabel" data-i18n="viewer.pause">Pausar</span>
                 </button>
-                <div class="viewer-export-goal-wrap">
-                  <button class="viewer-export-option" id="viewerExportGoalToggle" type="button" role="menuitem" aria-expanded="false" aria-controls="viewerExportGoals">
-                    <span class="viewer-export-option-icon" aria-hidden="true">◎</span>
-                    <span class="viewer-export-option-copy">
-                      <b data-i18n="viewer.export.goal">Clip de gol</b>
-                      <small id="viewerExportGoalHint" data-i18n="viewer.export.goalHint">5 s antes y 3 s después del gol.</small>
-                    </span>
-                    <span class="viewer-export-chevron" aria-hidden="true">▾</span>
+              </div>
+              <div class="viewer-controls-center">
+                <button class="report-copy-stats viewer-action viewer-copy-stats" id="copyStatsBtn" type="button" aria-label="Copiar estadísticas del partido" data-i18n-aria-label="report.copyStats">
+                  <span class="report-copy-icon" aria-hidden="true">⧉</span>
+                  <span class="viewer-action-label" data-i18n="report.copyStats">COPIAR ESTADÍSTICAS DEL PARTIDO</span>
+                </button>
+                <span class="report-copy-status" id="copyStatsStatus" role="status" aria-live="polite"></span>
+              </div>
+              <div class="viewer-controls-right">
+                <label class="viewer-speed-control" for="viewerSpeed">
+                  <svg class="viewer-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.9 17.2a8.5 8.5 0 1114.2 0"/><path d="M12 13.4l3.4-4"/><circle cx="12" cy="14" r="1.2"/></svg>
+                  <select id="viewerSpeed" aria-label="Velocidad" data-i18n-aria-label="viewer.speedAria">
+                    <option value="0.5">0.5x</option>
+                    <option value="1" selected>1x</option>
+                    <option value="2">2x</option>
+                    <option value="4">4x</option>
+                  </select>
+                </label>
+                <button id="viewerMute" class="viewer-action viewer-mute" type="button" aria-pressed="false" aria-label="Silenciar partido" data-i18n-aria-label="viewer.muteAria">
+                  <svg class="viewer-action-svg viewer-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/><path d="M15.4 9a4.3 4.3 0 010 6"/><path d="M18 6.5a7.7 7.7 0 010 11"/></svg>
+                  <svg class="viewer-action-svg viewer-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/><path d="M15.5 9.5l5 5m0-5l-5 5"/></svg>
+                  <span class="viewer-action-label" id="viewerMuteLabel" data-i18n="viewer.mute">SILENCIAR PARTIDO</span>
+                </button>
+                <button id="viewerChatOverlayToggle" class="viewer-action viewer-chat-overlay-toggle" type="button" aria-pressed="false" aria-controls="viewerChatOverlay" title="Mostrar chat flotante" data-i18n-aria-label="viewer.chatOverlayToggleAria">
+                  <svg class="viewer-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.5h15v10.2H9.2L4.5 19.2V5.5z"/><path d="M8 9h8M8 12h5"/></svg>
+                  <span class="viewer-action-label" data-i18n="viewer.chatOverlayButton">Chat</span>
+                </button>
+                <div class="viewer-export">
+                  <button id="viewerExportToggle" class="viewer-action viewer-export-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="viewerExportMenu" aria-label="Exportar video" data-i18n-aria-label="viewer.export.buttonAria">
+                    <svg class="viewer-action-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v11m0 0l4-4m-4 4l-4-4M5 19h14"/></svg>
+                    <span class="viewer-action-label" data-i18n="viewer.export.button">Exportar video</span>
                   </button>
-                  <div class="viewer-export-goals" id="viewerExportGoals" role="group" aria-label="Elige un gol" data-i18n-aria-label="viewer.export.goalsAria" hidden></div>
+                  <div class="viewer-export-menu" id="viewerExportMenu" role="menu" aria-label="Opciones para exportar video" data-i18n-aria-label="viewer.export.menuAria" hidden>
+                    <span class="viewer-export-title" data-i18n="viewer.export.title">¿QUÉ QUIERES EXPORTAR?</span>
+                    <button class="viewer-export-option" id="viewerExportNow" type="button" role="menuitem">
+                      <span class="viewer-export-option-icon viewer-export-option-icon-rec" aria-hidden="true"></span>
+                      <span class="viewer-export-option-copy">
+                        <b data-i18n="viewer.export.now">Grabar clip desde ahora</b>
+                        <small data-i18n="viewer.export.nowHint">Graba en tiempo real hasta que pulses detener.</small>
+                      </span>
+                    </button>
+                    <button class="viewer-export-option" id="viewerExportFull" type="button" role="menuitem">
+                      <span class="viewer-export-option-icon" aria-hidden="true">↺</span>
+                      <span class="viewer-export-option-copy">
+                        <b data-i18n="viewer.export.full">Exportar partido completo</b>
+                        <small data-i18n="viewer.export.fullHint">Desde 0:00 hasta el final; se descarga al terminar.</small>
+                      </span>
+                    </button>
+                    <div class="viewer-export-goal-wrap">
+                      <button class="viewer-export-option" id="viewerExportGoalToggle" type="button" role="menuitem" aria-expanded="false" aria-controls="viewerExportGoals">
+                        <span class="viewer-export-option-icon" aria-hidden="true">◎</span>
+                        <span class="viewer-export-option-copy">
+                          <b data-i18n="viewer.export.goal">Clip de gol</b>
+                          <small id="viewerExportGoalHint" data-i18n="viewer.export.goalHint">5 s antes y 3 s después del gol.</small>
+                        </span>
+                        <span class="viewer-export-chevron" aria-hidden="true">▾</span>
+                      </button>
+                      <div class="viewer-export-goals" id="viewerExportGoals" role="group" aria-label="Elige un gol" data-i18n-aria-label="viewer.export.goalsAria" hidden></div>
+                    </div>
+                    <p class="viewer-export-foot" data-i18n="viewer.export.localNote">El video se genera en tu navegador, sin usar el servidor.</p>
+                  </div>
                 </div>
-                <p class="viewer-export-foot" data-i18n="viewer.export.localNote">El video se genera en tu navegador, sin usar el servidor.</p>
               </div>
             </div>
           </div>
@@ -708,7 +822,7 @@
       <button id="closeAuth" class="auth-close" type="button" aria-label="Cerrar" data-i18n-aria-label="auth.close">×</button>
 
       <div class="auth-brand">
-        <span class="brand-mark">V</span>
+        <span class="brand-mark"><img class="brand-emblem" src="/assets/vivet-logo.webp" alt="" width="64" height="64" onerror="this.onerror=null;this.src='https://cdn.discordapp.com/icons/1456729367496622247/a_aa0d7293e9c45332e05a8b88dcdc6908.webp?size=2048&amp;animated=true'"></span>
         <span><b>VIVET</b><small data-i18n="auth.account">CUENTA DE REPLAYS</small></span>
       </div>
 
@@ -743,8 +857,8 @@
   <div id="lagTestModal" class="auth-modal hidden" role="dialog" aria-modal="true" aria-labelledby="lagTestTitle">
     <div class="auth-box lag-test-box">
       <div class="auth-brand">
-        <span class="brand-mark">V</span>
-        <span><b>VIVET</b><small data-i18n="league.badge">MODO LIGA</small></span>
+        <span class="brand-mark"><img class="brand-emblem" src="/assets/vivet-logo.webp" alt="" width="64" height="64" onerror="this.onerror=null;this.src='https://cdn.discordapp.com/icons/1456729367496622247/a_aa0d7293e9c45332e05a8b88dcdc6908.webp?size=2048&amp;animated=true'"></span>
+        <span><b>VIVET</b><small data-i18n="league.badge">MODO COMPLETO</small></span>
       </div>
       <h2 id="lagTestTitle" data-i18n="league.lagTitle">LAG TEST</h2>
       <p class="lag-test-question" data-i18n="league.lagQuestion">Sabes que en las ligas competitivas hay LAG TEST, ¿deseas que cuenten los goles de los primeros 30 segundos de esta repetición?</p>
@@ -766,7 +880,7 @@
     <div class="loading-grid" aria-hidden="true"></div>
     <div class="loading-shell">
       <div class="loading-brand">
-        <span class="brand-mark">V</span>
+        <span class="brand-mark"><img class="brand-emblem" src="/assets/vivet-logo.webp" alt="" width="64" height="64" onerror="this.onerror=null;this.src='https://cdn.discordapp.com/icons/1456729367496622247/a_aa0d7293e9c45332e05a8b88dcdc6908.webp?size=2048&amp;animated=true'"></span>
         <span><b>VIVET</b><small>REPLAYS</small></span>
       </div>
       <div class="loading-orbit" aria-hidden="true">
@@ -798,11 +912,11 @@
     </div>
   </div>
 
-  <script src="/i18n.js"></script>
-  <script src="/viewer.js"></script>
+  <script src="/i18n.js?v=20261223-4"></script>
+  <script src="/viewer.js?v=20261223-33"></script>
   <script src="/client-analysis.js"></script>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=20261223-1"></script>
   <script src="/auth.js"></script>
-  <script src="/matches.js"></script>
+  <script src="/matches.js?v=20261223-1"></script>
 </body>
 </html>

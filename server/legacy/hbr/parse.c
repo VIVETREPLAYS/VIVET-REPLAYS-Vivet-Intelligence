@@ -20,6 +20,18 @@ static void skip_str(struct hb_stream_reader *s)
 	hb_stream_reader_string_ascii(s, len, sizeof(tmp), tmp);
 }
 
+static char *read_str_dup(struct hb_stream_reader *s)
+{
+	uint16_t len = hb_stream_reader_uint16(s);
+	char *out = malloc((size_t)len + 1);
+	if (out == NULL) {
+		skip_str(s);
+		return NULL;
+	}
+	hb_stream_reader_string_ascii(s, len, (size_t)len + 1, out);
+	return out;
+}
+
 static enum hbr_team team_from_byte(uint8_t b)
 {
 	return b == 1 ? HBR_RED : (b == 2 ? HBR_BLUE : HBR_SPEC);
@@ -191,7 +203,7 @@ static int parse_events(struct hbr_replay *r)
 			ev->game_setting.value = hb_stream_reader_int32(s);
 			break;
 		case HBR_A_AVATAR:
-			skip_str(s);
+			ev->avatar.avatar = read_str_dup(s);
 			break;
 		case HBR_A_ADMIN:
 			ev->admin.player_id = hb_stream_reader_uint32(s);
@@ -333,7 +345,7 @@ struct hbr_replay *hbr_open(const char *path, const char **err)
 		p->admin = hb_stream_reader_bool(s);
 		p->team = team_from_byte(hb_stream_reader_uint8(s));
 		p->number = hb_stream_reader_uint8(s);
-		skip_str(s); // avatar
+		read_str(s, p->avatar, sizeof(p->avatar));
 		p->input = hb_stream_reader_int32(s);
 		p->auto_kick = hb_stream_reader_bool(s);
 		p->desync = hb_stream_reader_bool(s);
@@ -400,6 +412,12 @@ struct hbr_replay *hbr_open(const char *path, const char **err)
 					(uint32_t)(g->match_timer * 60.0 + 0.5);
 				r->goals[r->n_goals].team =
 					g->red_score > prev_red ? HBR_RED : HBR_BLUE;
+				r->goals[r->n_goals].scorer_id = g->last_goal_scorer_id;
+				r->goals[r->n_goals].scorer_team = g->last_goal_scorer_team;
+				r->goals[r->n_goals].own_goal = g->last_goal_own;
+				snprintf(r->goals[r->n_goals].scorer_name,
+						sizeof(r->goals[r->n_goals].scorer_name),
+						"%s", g->last_goal_scorer_name);
 				r->n_goals++;
 			}
 			prev_active = g->sim_active;
@@ -467,14 +485,104 @@ void hbr_seek(struct hbr_replay *r, uint32_t frame)
 		if (!hbr_step(r)) break;
 }
 
+static void build_audit_events(struct hbr_replay *r);
+const struct hbr_audit_event *hbr_audit_events(const struct hbr_replay *r,
+		size_t *count)
+{
+	struct hbr_replay *mutable = (struct hbr_replay *)r;
+	if (!mutable) {
+		if (count) *count = 0;
+		return NULL;
+	}
+	if (mutable->audit == NULL) build_audit_events(mutable);
+	if (count) *count = mutable->n_audit;
+	return mutable->audit;
+}
+
+static void build_audit_events(struct hbr_replay *r)
+{
+	struct { uint32_t id; char name[64]; } names[512];
+	size_t name_count = 0;
+	size_t i, j;
+
+	for (i = 0; i < r->initial_game.n_players && name_count < 512; ++i) {
+		names[name_count].id = r->initial_game.players[i].owner_id;
+		snprintf(names[name_count].name, sizeof(names[name_count].name), "%s",
+				r->initial_game.players[i].name);
+		name_count++;
+	}
+	for (i = 0; i < r->n_events && name_count < 512; ++i) {
+		const struct hbr_event *ev = &r->events[i];
+		if (ev->type != HBR_A_NEW_PLAYER) continue;
+		names[name_count].id = ev->new_player.owner_id;
+		snprintf(names[name_count].name, sizeof(names[name_count].name), "%s",
+				ev->new_player.name);
+		name_count++;
+	}
+
+	r->audit = calloc(r->n_events ? r->n_events : 1, sizeof(*r->audit));
+	if (r->audit == NULL) return;
+
+	for (i = 0; i < r->n_events; ++i) {
+		const struct hbr_event *ev = &r->events[i];
+		struct hbr_audit_event *out = &r->audit[r->n_audit];
+		const char *actor_name = "";
+		struct { uint32_t id; int set; int admin; enum hbr_team team; } lookup;
+		lookup.id = ev->sender_id;
+		lookup.set = 0;
+		for (j = 0; j < name_count; ++j) {
+			if (names[j].id == lookup.id) {
+				actor_name = names[j].name;
+				break;
+			}
+		}
+		if (ev->type == HBR_A_NEW_PLAYER) {
+			out->kind = HBR_AUDIT_JOIN;
+			out->player_id = ev->new_player.owner_id;
+			snprintf(out->name, sizeof(out->name), "%s", ev->new_player.name);
+		} else if (ev->type == HBR_A_REMOVE_PLAYER) {
+			out->kind = ev->remove_player.ban ? HBR_AUDIT_BAN
+					: (ev->remove_player.has_reason ? HBR_AUDIT_KICK : HBR_AUDIT_QUIT);
+			out->player_id = ev->remove_player.owner_id;
+		} else if (ev->type == HBR_A_ADMIN) {
+			out->kind = HBR_AUDIT_ADMIN;
+			out->player_id = ev->admin.player_id;
+			out->value = ev->admin.admin ? 1 : 0;
+		} else if (ev->type == HBR_A_CHANGE_TEAM) {
+			out->kind = HBR_AUDIT_TEAM;
+			out->player_id = ev->change_team.player_id;
+			out->team = ev->change_team.team == HBR_RED ? 1
+					: (ev->change_team.team == HBR_BLUE ? 2 : 0);
+		} else if (ev->type == HBR_A_PAUSE) {
+			out->kind = HBR_AUDIT_PAUSE;
+			out->value = ev->pause.paused ? 1 : 0;
+		} else {
+			continue;
+		}
+		for (j = 0; j < name_count; ++j) {
+			if (names[j].id == out->player_id) {
+				snprintf(out->name, sizeof(out->name), "%s", names[j].name);
+				break;
+			}
+		}
+		snprintf(out->actor_name, sizeof(out->actor_name), "%s", actor_name);
+		out->frame = ev->frame;
+		r->n_audit++;
+	}
+}
+
 void hbr_close(struct hbr_replay *r)
 {
 	if (r == NULL) return;
 	if (r->stream) hb_stream_reader_free(r->stream);
-	for (size_t i = 0; i < r->n_events; ++i)
+	for (size_t i = 0; i < r->n_events; ++i) {
 		if (r->events[i].type == HBR_A_STADIUM)
 			free(r->events[i].stadium.stadium);
+		else if (r->events[i].type == HBR_A_AVATAR)
+			free(r->events[i].avatar.avatar);
+	}
 	free(r->events);
 	free(r->chat);
+	free(r->audit);
 	free(r);
 }

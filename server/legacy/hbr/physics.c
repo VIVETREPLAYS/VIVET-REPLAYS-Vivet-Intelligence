@@ -59,7 +59,12 @@ hbr_sim_update(struct hbr_game *g)
 				double r = b->radius + a->radius;
 				double d2 = dx * dx + dy * dy;
 				if (d2 > 0 && d2 <= r * r) {
-					double dist = hbr_sqrt(d2);
+					double dist;
+					if (i == g->ball_index && b->has_owner)
+						hbr_game_note_touch(g, b->owner_id);
+					else if (j == g->ball_index && a->has_owner)
+						hbr_game_note_touch(g, a->owner_id);
+					dist = hbr_sqrt(d2);
 					double nx = dx / dist;
 					double ny = dy / dist;
 					double f = a->inv_mass / (a->inv_mass + b->inv_mass);
