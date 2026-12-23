@@ -234,6 +234,9 @@ function goalClockLabel(event) {
   const hasTimeSec = event.timeSec !== null && event.timeSec !== undefined && event.timeSec !== '';
   const timeSec = Number(event.timeSec);
   if (hasTimeSec && Number.isFinite(timeSec) && timeSec >= 0) return formatGoalDuration(timeSec);
+  const hasGameClockSec = event.gameClockSec !== null && event.gameClockSec !== undefined && event.gameClockSec !== '';
+  const gameClockSec = Number(event.gameClockSec);
+  if (hasGameClockSec && Number.isFinite(gameClockSec) && gameClockSec >= 0) return formatGoalDuration(gameClockSec);
   const hasGameTicks = event.gameTicks !== null && event.gameTicks !== undefined && event.gameTicks !== '';
   const gameTicks = Number(event.gameTicks);
   if (hasGameTicks && Number.isFinite(gameTicks) && gameTicks >= 0) return formatGoalDuration(gameTicks / 60);

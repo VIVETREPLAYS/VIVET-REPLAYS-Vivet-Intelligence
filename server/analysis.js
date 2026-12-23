@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
 import { readLegacyHeader, readLegacyReplay } from './legacy.js';
-import { analyzeHbr2Replay, codedError, normalizeMatch } from '../shared/hbr2-analysis.js';
+import { analyzeHbr2Replay, codedError, gameClockSecondsFromTicks, normalizeMatch } from '../shared/hbr2-analysis.js';
 import { applyTeamIdentity } from '../shared/team-identity.js';
 export { readTeamIdentity } from '../shared/team-identity.js';
 
@@ -21,8 +21,9 @@ async function getEngine() {
   return enginePromise;
 }
 
-function legacyTimeLabel(frame) {
-  const totalSeconds = Math.round(Math.max(0, Number(frame) || 0) / 60);
+function legacyTimeLabel(ticks) {
+  // HaxBall muestra segundos completos: se trunca, no se redondea.
+  const totalSeconds = Math.max(0, Math.floor((Number(ticks) || 0) / 60));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds - minutes * 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
@@ -50,14 +51,15 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
     else if (player.team === 'Blue') blueTeam.push(player.name);
   }
   const goalTimes = (parsed.goals || []).map((goal, index) => {
-    const gameTicks = Number.isFinite(Number(goal.gameTicks))
-      ? Number(goal.gameTicks)
-      : Number(goal.frame);
+    const hasGameTicks = Number.isFinite(Number(goal.gameTicks));
+    const gameTicks = hasGameTicks ? Number(goal.gameTicks) : Number(goal.frame);
+    const gameClockSec = hasGameTicks ? gameClockSecondsFromTicks(gameTicks) : null;
     return {
       match: 0,
       goal: index,
       replayTick: goal.frame,
       gameTicks,
+      ...(gameClockSec !== null ? { gameClockSec } : {}),
       time: legacyTimeLabel(gameTicks)
     };
   });
@@ -109,10 +111,19 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
     sampledEveryTicks: Math.max(1, Number(parsed.every) || 2)
   };
   const lastReport = report;
+  // El lector nativo exporta el mismo `match_timer` que usa HaxBall para el
+  // reloj. Lo traducimos al campo que consume el visor, sin tocar el tick real.
+  const viewerFrames = (Array.isArray(parsed.frames) ? parsed.frames : []).map(frame => {
+    const ticks = Number(frame?.gameClockTicks);
+    if (!Number.isFinite(ticks)) return frame;
+    const { gameClockTicks, ...viewerFrame } = frame;
+    const gameClockSec = gameClockSecondsFromTicks(ticks);
+    return gameClockSec !== null ? { ...viewerFrame, gameClockSec } : viewerFrame;
+  });
   const viewer = {
     every: Math.max(1, Number(parsed.every) || 2),
     stadiums: Array.isArray(parsed.stadiums) ? parsed.stadiums : [],
-    frames: parsed.frames,
+    frames: viewerFrames,
     names: parsed.names || {},
     chat: Array.isArray(parsed.chat) ? parsed.chat : [],
     sounds: (parsed.goals || []).map(goal => ({

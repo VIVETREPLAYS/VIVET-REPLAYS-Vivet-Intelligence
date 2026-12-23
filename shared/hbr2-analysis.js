@@ -55,6 +55,74 @@ function analyzeMvpScore(player) {
 function teamDisplayName(team) {
   return team === 'Red' ? 'Rojo' : team === 'Blue' ? 'Azul' : 'Equipo';
 }
+const MAX_GAME_CLOCK_TICKS = 12 * 60 * 60 * 60;
+
+// El reloj oficial de HaxBall es `game.Hc`: avanza solo mientras el partido
+// está en juego (estado 1). Por eso queda quieto en el saque inicial, tras un
+// gol y durante cualquier pausa de la sala. Lo guardamos en ticks enteros para
+// no arrastrar el error de sumar 1/60 muchas veces.
+function gameClockTicksFromHc(game) {
+  const seconds = Number(game?.Hc);
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  return Math.round(seconds * 60);
+}
+
+export function gameClockSecondsFromTicks(ticks) {
+  const value = Number(ticks);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return Math.round((value / 60) * 10000) / 10000;
+}
+
+function formatGameClock(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function gameClockSecondsAt(analysis, tick) {
+  const clock = analysis?.gameClockTicks;
+  const index = Number(tick);
+  if (!clock || !Number.isFinite(index) || index < 0 || index >= clock.length) return null;
+  return gameClockSecondsFromTicks(clock[index]);
+}
+
+// Colector propio del reloj: no necesita cambiar el motor ni el grabador. Se
+// adjunta a cada tick de la repetición y después se inyecta tanto en los
+// fotogramas del visor como en las marcas de gol.
+export function createGameClockCollector(totalFrames = 0) {
+  const limit = Math.min(
+    Math.max(0, Math.floor(Number(totalFrames) || 0)),
+    MAX_GAME_CLOCK_TICKS
+  );
+  const ticks = new Uint32Array(limit + 1);
+  return {
+    ticks,
+    onTick(tick, room) {
+      const clockTicks = gameClockTicksFromHc(room?.K);
+      if (clockTicks === null || tick < 0 || tick >= ticks.length) return;
+      ticks[tick] = clockTicks;
+    }
+  };
+}
+
+function attachGameClock(result, recorder, clockTicks) {
+  const resolve = tick => {
+    const index = Number(tick);
+    if (!Number.isFinite(index) || index < 0 || index >= clockTicks.length) return null;
+    return gameClockSecondsFromTicks(clockTicks[index]);
+  };
+  for (const frame of recorder?.data?.frames || []) {
+    const seconds = resolve(frame?.tick);
+    if (seconds !== null) frame.gameClockSec = seconds;
+  }
+  for (const stamp of result.goalTimes || []) {
+    const ticks = clockTicks[Number(stamp?.replayTick)];
+    const seconds = gameClockSecondsFromTicks(ticks);
+    if (seconds === null) continue;
+    stamp.gameClockSec = seconds;
+    stamp.time = formatGameClock(seconds);
+  }
+}
+
 export function normalizeMatch(match, index, analysis, filename, { teamOverride, viewerNames } = {}) {
   const redNames = new Set(match.redTeam || []);
   const blueNames = new Set(match.blueTeam || []);
@@ -110,6 +178,7 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
     const stamp = (analysis.goalTimes || []).find(t => t.match === index && t.goal === i);
     const replayTick = Number(stamp?.replayTick);
     const gameTicks = Number(stamp?.gameTicks);
+    const gameClockSec = Number(stamp?.gameClockSec);
     const rawScorer = typeof g.scorer === 'string' ? g.scorer : '';
     const ownGoal = rawScorer.endsWith(OWN_GOAL_SUFFIX);
     const scorer = safeText(ownGoal ? rawScorer.slice(0, -OWN_GOAL_SUFFIX.length) : rawScorer, 'Autor no identificado');
@@ -125,6 +194,8 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
       tick: Number.isFinite(replayTick) ? replayTick : null,
       // Reloj de juego de HaxBall: no avanza durante saques y pausas por gol.
       gameTicks: Number.isFinite(gameTicks) ? gameTicks : null,
+      // Reloj oficial `game.Hc` en segundos, misma fuente que el HUD del visor.
+      gameClockSec: Number.isFinite(gameClockSec) ? gameClockSec : null,
       type: 'GOL',
       player: scorer,
       assist,
@@ -153,14 +224,18 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
   if (teamOverride instanceof Map) {
     for (const [name, team] of teamOverride) teamByName.set(name, team);
   }
-  const frames = (analysis.positions || []).map(frame => ({
-    tick: frame.tick,
-    ball: Array.isArray(frame.ball) ? frame.ball : null,
-    players: (frame.players || []).map(([id, x, y]) => {
-      const name = entryById.get(id) || recordedNames[id] || `Jugador ${id}`;
-      return { name, x, y, team: teamByName.get(name) || 'Unknown' };
-    })
-  }));
+  const frames = (analysis.positions || []).map(frame => {
+    const gameClockSec = gameClockSecondsAt(analysis, frame.tick);
+    return {
+      tick: frame.tick,
+      ...(gameClockSec !== null ? { gameClockSec } : {}),
+      ball: Array.isArray(frame.ball) ? frame.ball : null,
+      players: (frame.players || []).map(([id, x, y]) => {
+        const name = entryById.get(id) || recordedNames[id] || `Jugador ${id}`;
+        return { name, x, y, team: teamByName.get(name) || 'Unknown' };
+      })
+    };
+  });
   return {
     reportVersion: 2,
     match: {
@@ -190,7 +265,9 @@ export async function analyzeHbr2Replay({
   analyzeReplay,
   onProgress
 }) {
-  const version = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, false);
+  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const version = header.getUint32(4, false);
+  const totalFrames = header.getUint32(8, false);
 
       const leagueMode = /^(1|true|liga|ligas|league)$/i.test(String(leagueModeInput || '').trim());
       // Lag test de liga: por defecto se cuentan los goles de los primeros
@@ -200,7 +277,8 @@ export async function analyzeHbr2Replay({
       const lagTestCutoffTick = skipFirst30s ? 30 * 60 : null;
       const recorder = createRecorder();
       const leagueTracker = leagueMode ? await createLeagueTracker() : null;
-      const collectors = leagueTracker ? [recorder, leagueTracker] : [recorder];
+      const gameClock = createGameClockCollector(totalFrames);
+      const collectors = leagueTracker ? [recorder, leagueTracker, gameClock] : [recorder, gameClock];
       const result = analyzeReplay(bytes, {
         ...(onProgress ? { onProgress: fraction => onProgress(fraction, 'simulate'), progressEvery: 6000 } : {}),
         collectors,
@@ -211,6 +289,11 @@ export async function analyzeHbr2Replay({
         ...(lagTestCutoffTick ? { captureAtTick: lagTestCutoffTick } : {})
       });
       if (onProgress) onProgress(1, 'finalize');
+      // El reloj oficial se inyecta antes de normalizar los partidos y de
+      // combinar tiempos de liga, para que HUD, goles y etiquetas compartan
+      // exactamente la misma fuente.
+      attachGameClock(result, recorder, gameClock.ticks);
+      result.gameClockTicks = gameClock.ticks;
       if (!Array.isArray(result.matches) || !result.matches.length) {
         throw codedError('no_matches', 'La repetición se pudo leer, pero no contiene partidos completos que el analizador reconozca.', 422);
       }

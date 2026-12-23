@@ -197,7 +197,8 @@ static void write_frame(FILE *out, uint32_t frame, int stadium_id, const struct 
 	int owned[HBR_MAX_DISCS];
 	memset(owned, 0, sizeof(owned));
 
-	fprintf(out, "{\"tick\":%u,\"s\":%d,\"d\":[", frame, stadium_id);
+	fprintf(out, "{\"tick\":%u,\"gameClockTicks\":%u,\"s\":%d,\"d\":[", frame,
+			(uint32_t)(g->match_timer * 60.0 + 0.5), stadium_id);
 	first = 1;
 	if (g->sim_active && g->ball_index >= 0 && g->ball_index < g->n_discs) {
 		write_ball_disc(out, &g->discs[g->ball_index]);

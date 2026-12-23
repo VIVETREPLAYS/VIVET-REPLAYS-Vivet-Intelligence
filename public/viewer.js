@@ -225,6 +225,13 @@
     return Number(data.frames[safeIndex]?.tick ?? safeIndex * (Number(data.every) || 1));
   }
 
+  // Reloj oficial HaxBall (`game.Hc`) exportado en cada fotograma. El reloj
+  // viejo basado en ticks de la repetición se conserva solo como respaldo.
+  function frameGameClockSeconds(frame) {
+    const value = Number(frame?.gameClockSec);
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
   function upperBoundTick(tick) {
     let low = 0;
     let high = timeline.length;
@@ -482,6 +489,9 @@
     const hasTimeSec = event?.timeSec !== null && event?.timeSec !== undefined && event?.timeSec !== '';
     const timeSec = Number(event?.timeSec);
     if (hasTimeSec && Number.isFinite(timeSec) && timeSec >= 0) return formatGoalTime(timeSec);
+    const hasGameClockSec = event?.gameClockSec !== null && event?.gameClockSec !== undefined && event?.gameClockSec !== '';
+    const gameClockSec = Number(event?.gameClockSec);
+    if (hasGameClockSec && Number.isFinite(gameClockSec) && gameClockSec >= 0) return formatGoalTime(gameClockSec);
     const hasGameTicks = event?.gameTicks !== null && event?.gameTicks !== undefined && event?.gameTicks !== '';
     const gameTicks = Number(event?.gameTicks);
     if (hasGameTicks && Number.isFinite(gameTicks) && gameTicks >= 0) return formatGoalTime(gameTicks / 60);
@@ -2029,10 +2039,11 @@
     });
   }
 
-  function syncHud(tick) {
+  function syncHud(tick, frame) {
     syncLeagueAlert(tick);
     const score = scoreAtTick(tick);
-    const seconds = Math.max(0, tick / 60);
+    const clockSeconds = frameGameClockSeconds(frame);
+    const seconds = clockSeconds !== null ? clockSeconds : Math.max(0, tick / 60);
     const signature = `${score.red}:${score.blue}:${Math.floor(seconds)}`;
     if (signature === lastHudSignature) return;
     lastHudSignature = signature;
@@ -2201,7 +2212,7 @@
     }
 
     const tick = frameTick(i);
-    syncHud(tick);
+    syncHud(tick, frame);
     updateGamePauseOverlay(tick);
     updateChat(tick);
     if (seekInput) seekInput.value = String(i);
