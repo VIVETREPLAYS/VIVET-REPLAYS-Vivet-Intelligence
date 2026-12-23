@@ -7,7 +7,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 import { setupAuth } from './auth.js';
-import { setupCommunity, COMMUNITY_SAVE_PATH } from './community.js';
 import { engineEntry, readTeamIdentity } from './analysis.js';
 import { ANALYSIS_WORKER_HEAP_MB, runAnalysisInWorker } from './analysis-runner.js';
 import { getShareCard } from './shareCard.js';
@@ -51,8 +50,8 @@ app.use(helmet({
 }));
 const smallJson = express.json({ limit: '16kb' });
 app.use((req, res, next) => {
-  // Ambos guardados grandes tienen su propio parser con límite amplio.
-  if (req.path === CLIENT_SAVE_PATH || req.path === COMMUNITY_SAVE_PATH) return next();
+  // El guardado de Mis Partidos tiene su propio parser con límite amplio.
+  if (req.path === CLIENT_SAVE_PATH) return next();
   return smallJson(req, res, next);
 });
 app.use('/api', (_req, res, next) => {
@@ -130,13 +129,6 @@ try {
 }
 fsSync.mkdirSync(dataDir, { recursive: true });
 const accounts = await setupAuth(app, { dataDir });
-// La galería pública guarda repeticiones de invitados y de cuentas; sus rutas
-// se registran antes del 404 general.
-const community = await setupCommunity(app, {
-  dataDir,
-  currentUser: accounts.currentUser,
-  mapBackgrounds: accounts.mapBackgrounds
-});
 const clientSaveJson = express.json({ limit: MAX_CLIENT_SAVE_BYTES });
 
 // El navegador ya analizó el .hbr2. Este endpoint solo valida la sesión y
@@ -178,21 +170,7 @@ app.post(CLIENT_SAVE_PATH,
       } catch (saveError) {
         console.error('[VIVET Replay Engine] No se pudo guardar el análisis del cliente:', saveError);
       }
-      let communitySaved = false;
-      try {
-        communitySaved = await community.recordMatch(req, matchSummaryFromReport(report), {
-          report,
-          viewer,
-          file: body.file,
-          engine: body.engine,
-          engineVersion: body.engineVersion,
-          analysis: body.analysis,
-          totalMatches: body.totalMatches
-        });
-      } catch (communityError) {
-        console.error('[VIVET Replay Engine] No se pudo publicar el análisis del cliente en la comunidad:', communityError);
-      }
-      return res.json({ ok: true, matchSaved, communitySaved });
+      return res.json({ ok: true, matchSaved });
     } catch (err) {
       console.error('[VIVET Replay Engine] Error al guardar el análisis del cliente:', err);
       return res.status(500).json({ error: 'server_error', message: 'No se pudo guardar el partido.' });
@@ -238,7 +216,6 @@ app.post('/api/replays/analyze', reserveAnalysisSlot, (req, res) => {
       });
 
       let matchSaved = false;
-      let communitySaved = false;
       try {
         const report = payload.report;
         matchSaved = await accounts.recordMatch(req, matchSummaryFromReport(report), {
@@ -253,21 +230,8 @@ app.post('/api/replays/analyze', reserveAnalysisSlot, (req, res) => {
       } catch (saveError) {
         console.error(`[VIVET Replay Engine] No se pudo guardar el partido (${payload.file?.format || 'replay'}):`, saveError);
       }
-      try {
-        communitySaved = await community.recordMatch(req, matchSummaryFromReport(payload.report), {
-          report: payload.report,
-          viewer: payload.viewer,
-          file: payload.file,
-          engine: payload.engine,
-          engineVersion: payload.engineVersion,
-          analysis: payload.analysis,
-          totalMatches: payload.totalMatches
-        });
-      } catch (communityError) {
-        console.error(`[VIVET Replay Engine] No se pudo publicar el partido en la comunidad (${payload.file?.format || 'replay'}):`, communityError);
-      }
 
-      return res.json({ ...payload, matchSaved, communitySaved });
+      return res.json({ ...payload, matchSaved });
     } catch (err) {
       console.error('[VIVET Replay Engine]', err);
       const messages = {
@@ -405,12 +369,6 @@ app.use((err, req, res, _next) => {
       return res.status(413).json({
         error: 'client_result_too_large',
         message: 'El resultado es demasiado grande para guardarlo en Mis Partidos.'
-      });
-    }
-    if (req.path === COMMUNITY_SAVE_PATH) {
-      return res.status(413).json({
-        error: 'community_result_too_large',
-        message: 'El resultado es demasiado grande para publicarlo en Partidos de la Comunidad.'
       });
     }
     return res.status(413).json({ error: 'payload_too_large', message: 'La petición es demasiado grande.' });

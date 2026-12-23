@@ -18,6 +18,13 @@ function serializedError(error) {
 self.onmessage = async event => {
   const data = event.data || {};
   if (data.type !== 'analyze' || !data.id) return;
+  const normalizedMode = typeof data.leagueMode === 'string'
+    ? data.leagueMode.trim().toLowerCase()
+    : data.leagueMode;
+  const leagueMode = normalizedMode === true || normalizedMode === 1
+    || normalizedMode === '1' || normalizedMode === 'true'
+    || normalizedMode === 'liga' || normalizedMode === 'ligas'
+    || normalizedMode === 'league';
   try {
     if (!(data.buffer instanceof ArrayBuffer)) {
       throw codedError('invalid_header', 'No se pudo leer el archivo seleccionado.', 400);
@@ -37,7 +44,7 @@ self.onmessage = async event => {
       filename: data.filename,
       size: data.size,
       teamIdentity,
-      leagueMode: data.leagueMode,
+      leagueMode,
       lagTest: data.lagTest,
       onProgress: (fraction, phase) => {
         self.postMessage({ id: data.id, type: 'progress', fraction, phase });
@@ -45,6 +52,14 @@ self.onmessage = async event => {
     });
     self.postMessage({ id: data.id, type: 'result', payload });
   } catch (error) {
+    // El cliente registra este error; también lo dejamos en la consola del
+    // worker para saber si falló el recorrido Normal o el de Liga.
+    console.error(`[VIVET Replays] Falló el análisis .hbr2 en el worker (${leagueMode ? 'Liga' : 'Normal'}).`, {
+      mode: leagueMode ? 'Liga' : 'Normal',
+      filename: data.filename || '',
+      size: data.size,
+      code: error?.code || 'client_analysis_failed'
+    }, error);
     self.postMessage({ id: data.id, type: 'error', error: serializedError(error) });
   }
 };

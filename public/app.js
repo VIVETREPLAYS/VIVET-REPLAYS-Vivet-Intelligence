@@ -35,7 +35,6 @@ let lagTestResolver = null;
 let progressTimer = null;
 const API = '/api/replays/analyze';
 const SAVE_CLIENT_API = '/api/matches/save-client-analysis';
-const COMMUNITY_SAVE_API = '/api/community/matches';
 const MAX_LOGO_INPUT = 12 * 1024 * 1024;
 const MAX_LOGO_CHARS = 218000;
 const STAT_KEY_MAP = {
@@ -126,8 +125,8 @@ async function readJsonResponse(response) {
   }
 }
 
-// El servidor sigue siendo el respaldo cuando el worker local no está
-// disponible y la única vía para los replays antiguos .hbr.
+// El servidor es la única vía para los replays antiguos .hbr. Los .hbr2
+// siempre se procesan en el navegador con el Web Worker.
 function startServerProgress() {
   setLoadingProgress(3);
   let progress = 3;
@@ -192,28 +191,13 @@ async function postClientSave(api, payload, tooLargeKey) {
   return data;
 }
 
-// El endpoint de cuenta guarda también la copia pública en la misma petición,
-// para no enviar dos veces un resultado .hbr2 grande.
+// Mis Partidos es el único historial: solo las cuentas con sesión guardan una
+// copia privada de la repetición. Los invitados pueden analizar y ver, pero
+// no se publica nada en una galería comunitaria.
 async function saveClientAnalysis(payload) {
-  if (!window.VIVET_AUTH?.user) {
-    return { matchSaved: false, communitySaved: false };
-  }
+  if (!window.VIVET_AUTH?.user) return false;
   const data = await postClientSave(SAVE_CLIENT_API, payload, 'api.client_result_too_large');
-  return {
-    matchSaved: Boolean(data.matchSaved),
-    communitySaved: Boolean(data.communitySaved)
-  };
-}
-
-// Invitados y sesiones caducadas publican directamente en la galería.
-async function saveCommunityResult(payload) {
-  const data = await postClientSave(COMMUNITY_SAVE_API, payload, 'api.community_result_too_large');
-  return Boolean(data.communitySaved);
-}
-
-async function saveClientResult(payload) {
-  const saved = await saveClientAnalysis(payload);
-  return saved.matchSaved;
+  return Boolean(data.matchSaved);
 }
 
 function showTeamError(message) {
@@ -1748,30 +1732,26 @@ reviewBtn.addEventListener('click', async () => {
   };
   const isHbr2 = selectedFile.name.toLowerCase().endsWith('.hbr2');
   try {
-    if (isHbr2 && window.VIVET_CLIENT_ANALYSIS?.supportsLocalAnalysis()) {
+    // Cualquier .hbr2 se analiza siempre en el navegador. No hay ruta de
+    // respaldo ni límite de heap del servidor en el flujo del cliente.
+    if (isHbr2) {
       clearInterval(progressTimer);
       progressTimer = null;
       setLoadingProgress(6);
-      try {
-        payload = await window.VIVET_CLIENT_ANALYSIS.analyzeHbr2({
-          file: selectedFile,
-          teamIdentity,
-          leagueMode,
-          lagTest,
-          onProgress: (fraction, phase) => {
-            if (phase === 'finalize') {
-              setLoadingProgress(92);
-              return;
-            }
-            setLoadingProgress(6 + Math.round(fraction * 82));
+      payload = await window.VIVET_CLIENT_ANALYSIS.analyzeHbr2({
+        file: selectedFile,
+        teamIdentity,
+        leagueMode,
+        lagTest,
+        onProgress: (fraction, phase) => {
+          if (phase === 'finalize') {
+            setLoadingProgress(92);
+            return;
           }
-        });
-        usedLocalAnalysis = true;
-      } catch (error) {
-        if (!error?.fallbackToServer) throw error;
-        console.warn('[VIVET Replays] El análisis local no está disponible; usando el servidor.', error);
-        startServerProgress();
-      }
+          setLoadingProgress(6 + Math.round(fraction * 82));
+        }
+      });
+      usedLocalAnalysis = true;
     }
     if (!payload) {
       if (!progressTimer) startServerProgress();
@@ -1786,40 +1766,17 @@ reviewBtn.addEventListener('click', async () => {
       const user = await waitForAuthUser();
       let accountSaved = false;
       let accountFailed = false;
-      let communitySaved = false;
-      let communityFailed = false;
-      let accountResponded = false;
-      let authExpired = false;
       if (user) {
         setLoadingProgress(93);
         try {
-          const saved = await saveClientAnalysis(payload);
-          accountResponded = true;
-          accountSaved = saved.matchSaved;
-          communitySaved = saved.communitySaved;
+          accountSaved = await saveClientAnalysis(payload);
         } catch (error) {
           accountFailed = true;
-          authExpired = error?.code === 'not_authenticated';
           addSaveWarning(error?.message || t('error.saveFailed'));
         }
         if (!accountSaved && !accountFailed) addSaveWarning(t('error.saveFailed'));
       }
-      // La cuenta ya publica en la misma petición. Se reintenta por la ruta
-      // pública cuando expiró la sesión o el servidor no pudo publicar.
-      if (!communitySaved && (!user || authExpired || accountResponded)) {
-        try {
-          communitySaved = await saveCommunityResult(payload);
-        } catch (error) {
-          communityFailed = true;
-          console.warn('[VIVET Replays] No se pudo publicar el partido en la comunidad:', error);
-          addSaveWarning(error?.message || t('error.communitySaveFailed'));
-        }
-      }
-      if (!communitySaved && !communityFailed) addSaveWarning(t('error.communitySaveFailed'));
       payload.matchSaved = accountSaved;
-      payload.communitySaved = communitySaved;
-    } else if (payload.communitySaved === false) {
-      addSaveWarning(t('error.communitySaveFailed'));
     }
     clearInterval(progressTimer);
     progressTimer = null;
@@ -1832,7 +1789,6 @@ reviewBtn.addEventListener('click', async () => {
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
     if (payload.matchSaved) document.dispatchEvent(new CustomEvent('vivet:matches-changed'));
-    if (payload.communitySaved) document.dispatchEvent(new CustomEvent('vivet:community-changed'));
     if (saveWarning) showError(saveWarning.message || t('error.saveFailed'));
   } catch (error) {
     const networkFailure = error instanceof TypeError || /failed to fetch|networkerror/i.test(String(error?.message || ''));

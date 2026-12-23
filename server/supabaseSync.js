@@ -75,13 +75,10 @@ export async function restoreFromSupabase(dataDir) {
   return rows.length;
 }
 
-// Las repeticiones de cuenta y las públicas comparten el bucket `replays`.
-// Las de cuenta usan solo el UUID (contrato existente); las públicas se
-// separan bajo `community/` para que nunca puedan colisionar entre sí.
+// Las repeticiones de Mis Partidos usan solo el UUID en el bucket `replays`.
 function replayStoragePath(rel) {
   if (!rel.endsWith('.json.gz')) return null;
   if (rel.startsWith('matches/')) return rel.replace(/^matches\//, '');
-  if (rel.startsWith('community/')) return rel;
   return null;
 }
 

@@ -18,7 +18,7 @@ El motor se incluye en `vendor/haxball-replay-analyzer`. Si falta, `npm install`
 
 ## Cuentas de usuario
 - Los usuarios se guardan en `data/users.json` y las contraseñas se almacenan cifradas con scrypt (nunca en texto plano).
-- **MIS PARTIDOS**: cada replay analizado con la sesión iniciada guarda automáticamente un resumen (archivo, marcador, MVP, duración y goles) en el historial de esa cuenta. Los análisis nuevos guardan además una copia comprimida del informe y del visor. Pulsa **VOLVER A VER ESTA REPETICIÓN** en cualquier tarjeta con repetición guardada para recargarla sin subir el archivo otra vez. Se conservan los últimos 50 partidos por usuario y solo el propio usuario puede verlos.
+- **MIS PARTIDOS**: cada replay analizado con la sesión iniciada guarda automáticamente un resumen (archivo, marcador, MVP, duración y goles) en el historial de esa cuenta. Los análisis nuevos guardan además una copia comprimida del informe y del visor. Pulsa **VOLVER A VER ESTA REPETICIÓN** en cualquier tarjeta con repetición guardada para recargarla sin subir el archivo otra vez. Se conservan los últimos 50 partidos por usuario y solo el propio usuario puede verlos. Es el único historial de partidos: no existe una galería pública, una sección Partidos de la Comunidad ni las rutas `/api/community/...`.
 - Las tarjetas antiguas que solo conservan el resumen muestran **Solo resumen · vuelve a analizarla para revivirla**. Vuelve a subir el archivo para crear una tarjeta nueva con el visor completo. Los `.hbr` antiguos también pueden guardarse, pero su informe solo incluye lo que existe en el formato: marcador, goles, equipos, chat y visor.
 - En la esquina superior derecha de cada tarjeta hay una **×** para eliminar el partido. Pide confirmación y borra tanto el resumen como su repetición guardada; la acción no se puede deshacer.
 - La sesión usa una cookie firmada `HttpOnly` de 7 días; en producción lleva la marca `Secure`.
@@ -30,9 +30,9 @@ El motor se incluye en `vendor/haxball-replay-analyzer`. Si falta, `npm install`
 - El idioma se guarda en `localStorage` (`vivet:language`), se aplica al instante y se recuerda en ese navegador. El español es el idioma por defecto.
 - Se traducen la interfaz, los mensajes de estado, las tarjetas de partido, el informe, el visor, el chat y la tarjeta de jugador. Los nombres personalizados de los equipos se conservan tal como los escribiste.
 
-## Tema y comunidad
+## Tema y Discord
 - **Tema claro/oscuro**: el botón de sol/luna está en la barra superior, junto al selector de idioma y al acceso de cuenta. El tema original (oscuro) es el predeterminado. El modo claro aclara la página con superficies azul grisáceo/crema, no blanco puro, y conserva el visor y la pantalla de carga con su apariencia original. La preferencia se guarda en `localStorage` (`vivet:theme`) y se aplica antes de pintar la página para evitar parpadeos; el icono muestra el modo al que se cambiará (sol en oscuro, luna en claro).
-- **Comunidad**: encima de la cabecera hay una franja pequeña con el enlace **¡ÚNETE A NUESTRO SERVIDOR!** a `https://discord.gg/3rCghPgWbA`; se abre en una pestaña nueva.
+- **Discord**: encima de la cabecera hay una franja pequeña con el enlace **¡ÚNETE A NUESTRO SERVIDOR!** a `https://discord.gg/3rCghPgWbA`; se abre en una pestaña nueva. Es solo acceso a la comunidad en Discord, no una galería de partidos.
 
 ## Navegación
 - La cabecera muestra el estado **VIVET INTELLIGENCE** junto a la marca y añade accesos directos 3D a **INICIO**, **ANALIZAR** y **REPLAYS**; la sección activa queda resaltada. El menú mantiene una separación extra respecto al bloque de idioma, tema y cuenta.

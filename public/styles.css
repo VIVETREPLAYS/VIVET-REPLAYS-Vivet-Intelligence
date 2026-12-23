@@ -5377,39 +5377,3 @@ html[data-theme="light"] .feature-cta {
 html[data-theme="light"] .feature-cta strong {
   color: #13283d;
 }
-
-/* ===== PARTIDOS DE LA COMUNIDAD ===== */
-.top-nav-community {
-  max-width: 190px;
-  white-space: normal;
-  line-height: 1.15;
-  text-align: center;
-  padding-top: 3px;
-  padding-bottom: 3px;
-}
-
-#communityMatches {
-  scroll-margin-top: calc(var(--header-offset, 82px) + 18px);
-}
-
-body.is-share-page #communityMatches {
-  display: none !important;
-}
-
-@media (max-width: 760px) {
-  #communityMatches {
-    scroll-margin-top: calc(var(--header-offset, 109px) + 4px);
-  }
-
-  .top-nav-community {
-    max-width: none;
-    padding-left: 5px;
-    padding-right: 5px;
-  }
-}
-
-@media (max-width: 420px) {
-  .top-nav-community {
-    letter-spacing: .2px;
-  }
-}

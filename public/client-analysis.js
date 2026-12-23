@@ -9,24 +9,9 @@
   // dejar margen a la codificación UTF-8 y evitar peticiones rechazadas.
   const MAX_SAVE_CHARS = 60 * 1024 * 1024;
   const MAX_COMPACTIONS = 16;
-  // Errores propios del replay: el servidor daría el mismo resultado, así que
-  // no tiene sentido subir el archivo de nuevo. Cualquier otro fallo local
-  // (worker no disponible, sin memoria, etc.) se marca para usar el respaldo.
-  const SEMANTIC_CODES = new Set([
-    'invalid_header',
-    'invalid_team_logo',
-    'no_matches',
-    'not_a_replay',
-    'unsupported_version',
-    'corrupt_replay',
-    'replay_too_long',
-    'replay_too_large'
-  ]);
-
-  function fallbackError(message, cause) {
+  function browserAnalysisError(message, cause) {
     const error = new Error(message || 'No se pudo iniciar el análisis en el navegador.');
     error.code = 'client_analysis_unavailable';
-    error.fallbackToServer = true;
     if (cause) error.cause = cause;
     return error;
   }
@@ -35,12 +20,37 @@
     return typeof Worker !== 'undefined';
   }
 
+  function normalizeLeagueMode(value) {
+    const normalized = typeof value === 'string' ? value.trim().toLowerCase() : value;
+    return normalized === true || normalized === 1 || normalized === '1'
+      || normalized === 'true' || normalized === 'liga' || normalized === 'ligas'
+      || normalized === 'league';
+  }
+
   function analyzeHbr2({ file, teamIdentity, leagueMode, lagTest, onProgress }) {
+    const league = normalizeLeagueMode(leagueMode);
+    const modeName = league ? 'Liga' : 'Normal';
+    const fileMeta = { filename: file?.name || '', size: Number(file?.size) || 0 };
+    const logFailure = (stage, error, extra = {}) => {
+      console.error(`[VIVET Replays] Falló el análisis HBR2 local en Modo ${modeName}.`, {
+        mode: modeName,
+        ...fileMeta,
+        stage,
+        code: error?.code || 'client_analysis_failed',
+        ...extra
+      }, error);
+    };
+    const rejectUnavailable = (message, stage) => {
+      const error = browserAnalysisError(message);
+      logFailure(stage, error);
+      return Promise.reject(error);
+    };
+
     if (!file || typeof file.arrayBuffer !== 'function') {
-      return Promise.reject(fallbackError('El archivo no se puede leer en el navegador.'));
+      return rejectUnavailable('El archivo no se puede leer en el navegador.', 'read-file');
     }
     if (!supportsLocalAnalysis()) {
-      return Promise.reject(fallbackError('Este navegador no soporta Web Workers.'));
+      return rejectUnavailable('Este navegador no soporta Web Workers.', 'worker-support');
     }
 
     return new Promise((resolve, reject) => {
@@ -68,15 +78,17 @@
         callback(value);
       };
 
-      const fail = (error, shouldFallback) => {
-        if (!shouldFallback) return finish(reject, error);
-        return finish(reject, fallbackError('El análisis local no está disponible. Se usará el servidor.', error));
+      const fail = (error, stage = 'worker') => {
+        // Los .hbr2 nunca se reenvían al servidor: cualquier fallo del worker
+        // se registra y se muestra al usuario.
+        logFailure(stage, error);
+        return finish(reject, error);
       };
 
       try {
         worker = new Worker(WORKER_URL, { type: 'module', name: 'vivet-hbr2-analysis' });
       } catch (error) {
-        fail(error, true);
+        fail(error, 'worker-create');
         return;
       }
 
@@ -96,12 +108,12 @@
           error.code = data.code || 'client_analysis_failed';
           error.status = Number(data.status) || 500;
           if (data.version !== undefined) error.version = data.version;
-          fail(error, !SEMANTIC_CODES.has(error.code));
+          fail(error, 'analysis');
           return;
         }
         if (message.type === 'result') {
           if (!message.payload || !message.payload.ok || !message.payload.report) {
-            fail(new Error('El motor no devolvió un informe válido.'), true);
+            fail(new Error('El motor no devolvió un informe válido.'), 'invalid-result');
             return;
           }
           finish(resolve, message.payload);
@@ -110,12 +122,14 @@
 
       worker.onerror = event => {
         const detail = event?.message || 'No se pudo cargar el motor de análisis local.';
-        fail(new Error(detail), true);
+        fail(new Error(detail), 'worker-error');
       };
-      worker.onmessageerror = () => fail(new Error('No se pudo leer la respuesta del motor local.'), true);
+      worker.onmessageerror = () => {
+        fail(new Error('No se pudo leer la respuesta del motor local.'), 'worker-message');
+      };
 
       timer = setTimeout(() => {
-        fail(new Error('El análisis local tardó demasiado.'), true);
+        fail(new Error('El análisis local tardó demasiado.'), 'timeout');
       }, WORKER_TIMEOUT_MS);
 
       file.arrayBuffer().then(buffer => {
@@ -132,11 +146,11 @@
             redLogo: teamIdentity?.redLogo || '',
             blueLogo: teamIdentity?.blueLogo || ''
           },
-          leagueMode: leagueMode ? '1' : '0',
+          leagueMode: league ? '1' : '0',
           lagTest: lagTest || 'yes'
         }, [buffer]);
       }).catch(error => {
-        fail(error, true);
+        fail(error, 'read-file');
       });
     });
   }
