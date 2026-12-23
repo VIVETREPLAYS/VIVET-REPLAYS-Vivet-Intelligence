@@ -99,6 +99,7 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
   report.mvp = null;
   report.players = [];
   report.teamStats = [];
+  report.goalkeepers = { red: { '1T': null, '2T': null }, blue: { '1T': null, '2T': null } };
   report.replayFrames = [];
   report.playerNames = [];
   report.match.duration = totalFrames / 60;

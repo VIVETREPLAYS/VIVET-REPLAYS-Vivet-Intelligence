@@ -441,12 +441,22 @@ function buildMatchStatsText(data) {
   }
   if (!sharedUrl) sharedUrl = currentUrl;
 
-  const goalkeeperClock = (team, half) => {
-    const first = firstGoalAgainst[team]?.[half];
-    if (!first) return `${half} ❌ ⏱️`;
-    return `${half} ${first.clock || '--:--'} ⏱️`;
+  const goalkeeperName = (team, half) => {
+    const source = data.goalkeepers || data.match?.goalkeepers || {};
+    const teamData = source[team] || source[`${team.charAt(0).toUpperCase()}${team.slice(1)}`] || {};
+    const value = teamData[half];
+    if (typeof value === 'string') return value.trim();
+    return typeof value?.name === 'string' ? value.name.trim() : '';
   };
-  const goalkeeperLine = team => `\`🧤\` : : \`${goalkeeperClock(team, '1T')}\` | \`${goalkeeperClock(team, '2T')}\``;
+  const goalkeeperClock = (team, half) => {
+    const name = goalkeeperName(team, half);
+    const first = firstGoalAgainst[team]?.[half];
+    const clock = first ? `${half} ${first.clock || '--:--'} ⏱️` : `${half} ❌ ⏱️`;
+    // Sin corchetes ni paréntesis: el nombre real del GK va directo antes del
+    // reloj; si no se detectó, solo se muestra el reloj (o ❌) en código.
+    return `${name ? `${name} ` : ''}\`${clock}\``;
+  };
+  const goalkeeperLine = team => `\`🧤\` : : ${goalkeeperClock(team, '1T')} | ${goalkeeperClock(team, '2T')}`;
   const formatEntries = (entries, max) => {
     if (!entries.length) return '❌';
     if (max <= 0) return '…';

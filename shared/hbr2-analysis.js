@@ -123,6 +123,111 @@ function attachGameClock(result, recorder, clockTicks) {
   }
 }
 
+const oppositeSide = team => (team === 'Red' ? 'Blue' : team === 'Blue' ? 'Red' : team);
+
+// El portero de cada tiempo es el jugador que más tiempo pasó dentro del área
+// de su propia portería. Se usa la plantilla canónica (después de swaps) y la
+// posición real que ocupaba en la cancha en cada fotograma, de modo que un
+// cambio de lados no confunde al GK con un jugador rival.
+function detectGoalkeepers({
+  positions = [],
+  analysis,
+  group = [],
+  matchStarts = [],
+  matchEnds = [],
+  swaps = [],
+  targetParity = 0,
+  teamByName = new Map(),
+  field
+} = {}) {
+  const goalkeepers = {
+    red: { '1T': null, '2T': null },
+    blue: { '1T': null, '2T': null }
+  };
+  const halfWidth = Number(field?.halfWidth);
+  const halfHeight = Number(field?.halfHeight);
+  if (!halfWidth || !halfHeight || !positions.length || !teamByName.size) return goalkeepers;
+
+  const nameById = new Map();
+  for (const entry of analysis?.playerEntries || []) {
+    if (entry?.id !== undefined && entry?.name) nameById.set(entry.id, entry.name);
+  }
+  const nameFor = (id, player) => {
+    const indexed = player?.name || player?.nick;
+    if (indexed) return indexed;
+    if (nameById.has(id)) return nameById.get(id);
+    return analysis?.playerList?.[Number(id)] || null;
+  };
+  const areaDepth = halfWidth * 0.30;
+  const areaHalfHeight = halfHeight * 0.55;
+  const sortedSwaps = [...swaps].sort((a, b) => Number(a.tick) - Number(b.tick));
+  const frames = positions
+    .filter(frame => Number.isFinite(Number(frame?.tick)) && Array.isArray(frame?.players))
+    .sort((a, b) => Number(a.tick) - Number(b.tick));
+
+  group.forEach((matchIndex, ordinal) => {
+    const half = ordinal === 0 ? '1T' : ordinal === 1 ? '2T' : null;
+    if (!half) return;
+    const start = Number(matchStarts[matchIndex] ?? 0);
+    const lastEnd = matchEnds[matchEnds.length - 1];
+    const end = Number(matchEnds[ordinal] ?? lastEnd ?? Infinity);
+    if (!Number.isFinite(start)) return;
+
+    const stats = { red: new Map(), blue: new Map() };
+    let swapCount = 0;
+    for (const frame of frames) {
+      const tick = Number(frame.tick);
+      if (tick < start) continue;
+      if (Number.isFinite(end) && tick > end) break;
+      while (swapCount < sortedSwaps.length && Number(sortedSwaps[swapCount].tick) <= tick) swapCount += 1;
+      const parity = swapCount % 2;
+      for (const player of frame.players) {
+        if (!Array.isArray(player) || player.length < 3) continue;
+        const [id, rawX, rawY] = player;
+        const name = nameFor(id, player);
+        if (!name) continue;
+        const reportTeam = teamByName.get(name);
+        if (reportTeam !== 'Red' && reportTeam !== 'Blue') continue;
+        const currentSide = parity === targetParity ? reportTeam : oppositeSide(reportTeam);
+        const x = Number(rawX);
+        const y = Number(rawY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        const ownGoalX = currentSide === 'Red' ? -halfWidth : halfWidth;
+        // Profundidad desde la línea de portería propia hacia el campo.
+        const depth = currentSide === 'Red' ? x + halfWidth : halfWidth - x;
+        const key = reportTeam.toLowerCase();
+        if (!stats[key].has(name)) {
+          stats[key].set(name, {
+            name,
+            samples: 0,
+            areaSamples: 0,
+            totalDepth: 0
+          });
+        }
+        const entry = stats[key].get(name);
+        entry.samples += 1;
+        entry.totalDepth += Math.max(0, depth);
+        if (depth >= -25 && depth <= areaDepth && Math.abs(y) <= areaHalfHeight) {
+          entry.areaSamples += 1;
+        }
+      }
+    }
+
+    for (const team of ['red', 'blue']) {
+      const candidates = [...stats[team].values()]
+        .filter(candidate => candidate.areaSamples >= 3)
+        .sort((a, b) => (
+          b.areaSamples - a.areaSamples
+          || (a.totalDepth / a.samples) - (b.totalDepth / b.samples)
+          || b.samples - a.samples
+          || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })
+        ));
+      if (candidates[0]) goalkeepers[team][half] = candidates[0].name;
+    }
+  });
+  return goalkeepers;
+}
+
 export function normalizeMatch(match, index, analysis, filename, { teamOverride, viewerNames } = {}) {
   const redNames = new Set(match.redTeam || []);
   const blueNames = new Set(match.blueTeam || []);
@@ -248,6 +353,7 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
     players,
     teamStats,
     events: goals,
+    goalkeepers: { red: { '1T': null, '2T': null }, blue: { '1T': null, '2T': null } },
     replayFrames: frames,
     playerNames: analysis.playerList || [],
     engine: 'HaxBall Replay Analyzer / @hbra/replay-core',
@@ -304,26 +410,21 @@ export async function analyzeHbr2Replay({
         viewerNames: recorder.data.names
       })).map(report => applyTeamIdentity(report, teamIdentity));
       let selectedIndex = reports.length - 1;
-      if (leagueMode) {
-        // En liga, un stop manual deja el partido terminado y el motor puede
-        // empezar otro fragmento (a veces de apenas unos segundos) antes de
-        // terminar la grabación. Ese fragmento no debe sustituir al partido
-        // completo: el marcador parecería tener solo 1 gol.
-        const leagueMeta = leagueTracker.result?.();
-        const commands = leagueMeta?.commands || [];
-        const lastStop = commands
-          .filter(command => command.type === 'stop')
-          .sort((a, b) => a.tick - b.tick)
-          .at(-1);
-        const trailing = reports[reports.length - 1];
-        if (lastStop && lastStop.matchIndex >= 0 && lastStop.matchIndex < reports.length - 1
-          && Number(trailing?.match?.duration || 0) < 90) {
-          selectedIndex = lastStop.matchIndex;
-        } else {
-          for (let i = reports.length - 1; i >= 0; i -= 1) {
-            if (reports[i].match.duration > 0) { selectedIndex = i; break; }
-          }
-        }
+      // Un stop manual deja el partido terminado y el motor puede empezar otro
+      // fragmento (a veces de apenas unos segundos) antes de terminar la
+      // grabación. Ese fragmento no debe sustituir al partido completo: el
+      // marcador parecería tener solo 1 gol. Esto aplica a ambos modos aunque
+      // en Normal no se muestren los eventos de liga.
+      const trackerMeta = leagueTracker.result?.();
+      const commands = trackerMeta?.commands || [];
+      const lastStop = commands
+        .filter(command => command.type === 'stop')
+        .sort((a, b) => a.tick - b.tick)
+        .at(-1);
+      const trailing = reports[reports.length - 1];
+      if (lastStop && lastStop.matchIndex >= 0 && lastStop.matchIndex < reports.length - 1
+        && Number(trailing?.match?.duration || 0) < 90) {
+        selectedIndex = lastStop.matchIndex;
       } else {
         for (let i = reports.length - 1; i >= 0; i -= 1) {
           if (reports[i].match.duration > 0) { selectedIndex = i; break; }
@@ -336,8 +437,7 @@ export async function analyzeHbr2Replay({
         const leagueInfo = collectLeagueInfo(leagueTracker, {
           selectedIndex,
           totalTicks: result.ticks,
-          goalTimes: result.goalTimes || [],
-          autoHalftimeOnly: !leagueMode
+          goalTimes: result.goalTimes || []
         });
         let initialReport = null;
         let finalReport = null;
@@ -408,6 +508,17 @@ export async function analyzeHbr2Replay({
             report.match.leagueCombined = group.length > 1;
             if (leagueMode) report.match.lagTest = skipFirst30s ? 'skipFirst30s' : 'countFirst30s';
             if (fieldInfo) report.field = fieldInfo;
+            report.goalkeepers = detectGoalkeepers({
+              positions: leaguePositions,
+              analysis: combinedAnalysis,
+              group,
+              matchStarts: leagueInfo.matchStarts,
+              matchEnds: ends,
+              swaps: leagueInfo.scoreSwaps,
+              targetParity,
+              teamByName: combined.teamByName,
+              field: fieldInfo
+            });
             return report;
           };
           initialReport = buildCombinedReport(0);

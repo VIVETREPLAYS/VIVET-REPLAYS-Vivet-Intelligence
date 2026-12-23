@@ -1,6 +1,7 @@
 import fsSync from "node:fs";
 import { restoreFromSupabase } from "./supabaseSync.js";
 import express from 'express';
+import compression from 'compression';
 import helmet from 'helmet';
 import multer from 'multer';
 import path from 'node:path';
@@ -48,6 +49,9 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false
 }));
+// Los análisis del visor pesan decenas de MB en JSON. Gzip/Brotli reduce
+// mucho la transferencia y acelera también los enlaces compartidos.
+app.use(compression());
 const smallJson = express.json({ limit: '16kb' });
 app.use((req, res, next) => {
   // El guardado de Mis Partidos tiene su propio parser con límite amplio.

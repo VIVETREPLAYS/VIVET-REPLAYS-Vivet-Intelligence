@@ -74,6 +74,23 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
 
   const usersFile = path.join(dataDir, 'users.json');
   const secretFile = path.join(dataDir, 'session.key');
+  // Los replays son inmutables una vez creados. Una caché LRU de 8 partidos
+  // evita que varias personas abriendo el mismo enlace vuelvan a descargar y
+  // descomprimir el análisis desde Supabase Storage.
+  const REPLAY_CACHE_LIMIT = 8;
+  const replayCache = new Map();
+  const forgetStoredReplay = file => replayCache.delete(String(file));
+  const rememberStoredReplay = (file, stored) => {
+    const key = String(file);
+    replayCache.delete(key);
+    replayCache.set(key, stored);
+    while (replayCache.size > REPLAY_CACHE_LIMIT) {
+      const oldest = replayCache.keys().next().value;
+      if (oldest === undefined) break;
+      replayCache.delete(oldest);
+    }
+    return stored;
+  };
 
   let users = {};
   try {
@@ -229,13 +246,22 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
   // Lee una repetición guardada. En Render el disco es efímero: si el archivo
   // no está en local, se recupera de Supabase Storage antes de darlo por perdido.
   async function readStoredReplay(file) {
+    const cached = replayCache.get(String(file));
+    if (cached) {
+      // Reinsertar mantiene el orden LRU (el más usado queda al final).
+      replayCache.delete(String(file));
+      replayCache.set(String(file), cached);
+      return cached;
+    }
     try {
-      return JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+      const stored = JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+      return rememberStoredReplay(file, stored);
     } catch (error) {
       if (error.code !== 'ENOENT') throw error;
       const recovered = await downloadMatchIfMissing(dataDir, file);
       if (!recovered) throw error;
-      return JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+      const stored = JSON.parse((await gunzip(await fs.readFile(file))).toString('utf8'));
+      return rememberStoredReplay(file, stored);
     }
   }
 
@@ -368,6 +394,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
     await Promise.all(removed.map(async old => {
       if (!old?.hasReplay) return;
       const oldPath = path.join(matchDirectory(userKey), `${old.id}.json.gz`);
+      forgetStoredReplay(oldPath);
       try {
         await fs.unlink(oldPath);
       } catch (error) {
@@ -505,6 +532,7 @@ export async function setupAuth(app, { dataDir, isProduction = process.env.NODE_
       }
       if (removed?.hasReplay) {
         const replayPath = path.join(matchDirectory(user.username.toLowerCase()), `${id}.json.gz`);
+        forgetStoredReplay(replayPath);
         try {
           await fs.unlink(replayPath);
         } catch (error) {
