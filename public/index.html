@@ -250,6 +250,13 @@
         <div class="eyebrow" data-i18n="report.eyebrow">02 / INFORME DEL PARTIDO</div>
         <h2 data-i18n-html="report.title">INFORME DEL <em>PARTIDO</em></h2>
         <p id="reportMeta">Análisis completado</p>
+        <div class="report-head-tools">
+          <button class="report-copy-stats" id="copyStatsBtn" type="button">
+            <span class="report-copy-icon" aria-hidden="true">⧉</span>
+            <span data-i18n="report.copyStats">COPIAR ESTADÍSTICAS DEL PARTIDO</span>
+          </button>
+          <span class="report-copy-status" id="copyStatsStatus" role="status" aria-live="polite"></span>
+        </div>
       </div>
 
       <div class="league-panel hidden" id="leaguePanel" aria-live="polite"></div>

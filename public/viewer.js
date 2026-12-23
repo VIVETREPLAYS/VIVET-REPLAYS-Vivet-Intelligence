@@ -70,6 +70,9 @@
   let camReady = false;
   const chatFilterButtons = Array.from(document.querySelectorAll('[data-chat-filter]'));
   const TAU = Math.PI * 2;
+  // El salto del marcador retrocede dos segundos solo al hacer seek; nunca
+  // modifica el tick ni la hora original del gol.
+  const GOAL_SEEK_BACK_TICKS = 2 * 60;
 
   let data = null;
   let report = null;
@@ -204,6 +207,16 @@
     const seconds = Math.max(0, Math.floor(Number(totalSeconds) || 0));
     const minutes = Math.floor(seconds / 60);
     return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  function padGoalClock(value) {
+    const text = String(value ?? '').trim();
+    const match = /^(\d+):(\d{2})$/.exec(text);
+    return match ? `${match[1].padStart(2, '0')}:${match[2]}` : text;
+  }
+
+  function formatGoalTime(totalSeconds) {
+    return padGoalClock(formatTime(totalSeconds));
   }
 
   function frameTick(index) {
@@ -460,15 +473,22 @@
   }
 
   // --------------------------------------------------------------- TIMELINE
+  // Debe mantener la misma prioridad que goalClockLabel() de app.js para que
+  // informe, texto copiado y marcador muestren el mismo minuto y segundo.
   function goalClockLabel(pair) {
     const event = pair?.event;
     const time = typeof event?.time === 'string' ? event.time.trim() : '';
-    if (time && time !== '--:--') return time;
-    if (event?.gameTicks !== null && event?.gameTicks !== undefined) {
-      const gameTicks = Number(event.gameTicks);
-      if (Number.isFinite(gameTicks) && gameTicks >= 0) return formatTime(gameTicks / 60);
-    }
-    return formatTime(Number(pair?.tick || 0) / 60);
+    if (time && time !== '--:--') return padGoalClock(time);
+    const hasTimeSec = event?.timeSec !== null && event?.timeSec !== undefined && event?.timeSec !== '';
+    const timeSec = Number(event?.timeSec);
+    if (hasTimeSec && Number.isFinite(timeSec) && timeSec >= 0) return formatGoalTime(timeSec);
+    const hasGameTicks = event?.gameTicks !== null && event?.gameTicks !== undefined && event?.gameTicks !== '';
+    const gameTicks = Number(event?.gameTicks);
+    if (hasGameTicks && Number.isFinite(gameTicks) && gameTicks >= 0) return formatGoalTime(gameTicks / 60);
+    const hasTick = event?.tick !== null && event?.tick !== undefined && event?.tick !== '';
+    const tick = Number(event?.tick);
+    if (hasTick && Number.isFinite(tick) && tick >= 0) return formatGoalTime(tick / 60);
+    return formatGoalTime(Number(pair?.tick || 0) / 60);
   }
 
   function buildTimeline() {
@@ -546,18 +566,12 @@
         event.preventDefault();
         event.stopPropagation();
         if (!data?.frames?.length) return;
-        // El marcador conserva la hora exacta del gol, pero el salto retrocede
-        // dos segundos de repetición para enseñar la jugada previa.
-        const firstFrameTick = Number(data.frames[0]?.tick) || 0;
-        const jumpTick = Math.max(firstFrameTick, tick - (2 * 60));
-        const index = Math.max(0, Math.min(data.frames.length - 1, lowerBoundTick(jumpTick)));
-        stopActiveSamples();
-        pos = index;
-        resetPlaybackCursor(index);
+        // El marcador conserva la hora exacta del gol; el retroceso de dos
+        // segundos se calcula únicamente como destino del seek.
         hideGoal();
+        seekViewerToTick(Math.max(0, tick - GOAL_SEEK_BACK_TICKS));
         if (playing && pos >= data.frames.length - 1) setPlaying(false);
         lastFrameTime = performance.now();
-        draw();
       });
       goalTrack.appendChild(marker);
     }

@@ -10,6 +10,7 @@ import { setupAuth } from './auth.js';
 import { setupCommunity, COMMUNITY_SAVE_PATH } from './community.js';
 import { engineEntry, readTeamIdentity } from './analysis.js';
 import { ANALYSIS_WORKER_HEAP_MB, runAnalysisInWorker } from './analysis-runner.js';
+import { getShareCard } from './shareCard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -300,6 +301,14 @@ const shareCardBase = (() => {
     return '<!doctype html><html><head></head><body></body></html>';
   }
 })();
+// Respaldo estático mínimo si el módulo nativo no puede cargar la tarjeta.
+const shareCardFallback = (() => {
+  try {
+    return readFileSync(path.join(publicDir, 'assets', 'vivet-share-card.png'));
+  } catch {
+    return null;
+  }
+})();
 
 function escapeShareText(value) {
   return String(value ?? '')
@@ -320,6 +329,28 @@ function formatDateShare(iso) {
   }
 }
 
+app.get('/r/:shareId/card.png', async (req, res) => {
+  const shareId = String(req.params.shareId || '').toLowerCase();
+  const found = SHARE_ID_RE.test(shareId) ? accounts.findSharedReplay(shareId) : null;
+  if (!found) {
+    res.set('Cache-Control', 'no-store');
+    return res.status(404).type('text').send('Tarjeta no disponible.');
+  }
+  try {
+    const png = await getShareCard(found.entry, shareId);
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.type('png').send(png);
+  } catch (error) {
+    console.error('[VIVET Share Card] No se pudo generar la tarjeta dinámica:', error);
+    if (shareCardFallback) {
+      res.set('Cache-Control', 'public, max-age=300');
+      return res.type('png').send(shareCardFallback);
+    }
+    res.set('Cache-Control', 'no-store');
+    res.status(500).type('text').send('No se pudo generar la tarjeta.');
+  }
+});
+
 app.get('/r/:shareId', (req, res) => {
   const shareId = String(req.params.shareId || '').toLowerCase();
   const found = SHARE_ID_RE.test(shareId) ? accounts.findSharedReplay(shareId) : null;
@@ -334,7 +365,8 @@ app.get('/r/:shareId', (req, res) => {
   const title = `${entry.redName} ${entry.redScore}–${entry.blueScore} ${entry.blueName} · VIVET REPLAYS`;
   const description = `${entry.filename} · ${entry.goals} goles${entry.mvpName ? ` · MVP: ${entry.mvpName}` : ''}${entry.analyzedAt ? ` · ${formatDateShare(entry.analyzedAt)}` : ''}`;
   const url = `${base}/r/${shareId}`;
-  const image = `${base}/assets/vivet-share-card.png`;
+  const image = `${base}/r/${shareId}/card.png`;
+  const imageAlt = `${entry.redName} ${entry.redScore} - ${entry.blueScore} ${entry.blueName} · VIVET REPLAYS`;
 
   let html = shareCardBase;
   html = html.replace('<title>VIVET REPLAYS | Inteligencia de repeticiones</title>', `<title>${escapeShareText(title)}</title>`);
@@ -345,13 +377,16 @@ app.get('/r/:shareId', (req, res) => {
     '<meta property="og:type" content="website">',
     '<meta property="og:url" content="' + escapeShareText(url) + '">',
     '<meta property="og:image" content="' + escapeShareText(image) + '">',
+    '<meta property="og:image:type" content="image/png">',
     '<meta property="og:image:width" content="1200">',
     '<meta property="og:image:height" content="630">',
+    '<meta property="og:image:alt" content="' + escapeShareText(imageAlt) + '">',
     '<meta property="og:site_name" content="VIVET REPLAYS">',
     '<meta name="twitter:card" content="summary_large_image">',
     '<meta name="twitter:title" content="' + escapeShareText(title) + '">',
     '<meta name="twitter:description" content="' + escapeShareText(description) + '">',
     '<meta name="twitter:image" content="' + escapeShareText(image) + '">',
+    '<meta name="twitter:image:alt" content="' + escapeShareText(imageAlt) + '">',
     '<meta name="vivet-share" content="' + escapeShareText(shareId) + '">'
   ].join('\n  ');
   html = html.replace('</head>', `  ${head}\n</head>`);

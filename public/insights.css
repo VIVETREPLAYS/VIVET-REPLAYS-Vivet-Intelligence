@@ -4590,3 +4590,106 @@ html[data-theme="light"] .action-panel .primary-button:disabled {
   .viewer-export-menu { padding: 10px; }
   .viewer-export-hud { left: 10px; bottom: 10px; width: calc(100% - 20px); padding: 10px; }
 }
+
+/* Copiar estadísticas del partido desde el encabezado del informe */
+.report-head-tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 15px;
+}
+
+.report-copy-stats {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 10px 17px;
+  border: 1px solid rgba(232, 191, 106, .45);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(232, 191, 106, .16), rgba(8, 24, 40, .82) 55%, rgba(57, 185, 237, .08));
+  color: var(--gold2, #ffe6a3);
+  font: 800 9px Orbitron, sans-serif;
+  letter-spacing: 1.05px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color .18s ease, transform .18s ease, background .18s ease, box-shadow .18s ease;
+}
+
+.report-copy-stats:hover:not(:disabled),
+.report-copy-stats:focus-visible {
+  border-color: rgba(232, 191, 106, .9);
+  background: linear-gradient(135deg, rgba(232, 191, 106, .22), rgba(11, 31, 49, .92) 55%, rgba(57, 185, 237, .14));
+  box-shadow: 0 9px 24px rgba(232, 191, 106, .13);
+  outline: none;
+}
+
+.report-copy-stats:focus-visible {
+  outline: 2px solid var(--gold2, #ffe6a3);
+  outline-offset: 3px;
+}
+
+.report-copy-stats:disabled {
+  cursor: wait;
+  opacity: .72;
+}
+
+.report-copy-stats.is-copied {
+  border-color: rgba(127, 224, 169, .8);
+  box-shadow: 0 0 22px rgba(127, 224, 169, .12);
+}
+
+.report-copy-stats.is-error { border-color: rgba(255, 155, 155, .8); }
+
+.report-copy-icon {
+  color: var(--blue, #39b9ed);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.report-copy-stats.is-copied .report-copy-icon { color: #7fe0a9; }
+.report-copy-stats.is-error .report-copy-icon { color: #ff9b9b; }
+
+.report-copy-status {
+  min-height: 18px;
+  color: #7fe0a9;
+  font: 700 12px "DM Sans", Arial, sans-serif;
+}
+
+.report-copy-status.is-error { color: #ff9b9b; }
+
+html[data-theme="light"] .report-copy-stats {
+  border-color: rgba(138, 91, 23, .38);
+  background: linear-gradient(135deg, rgba(232, 191, 106, .26), rgba(255, 255, 255, .92) 55%, rgba(57, 185, 237, .08));
+  color: #6f470d;
+}
+
+html[data-theme="light"] .report-copy-stats:hover:not(:disabled),
+html[data-theme="light"] .report-copy-stats:focus-visible {
+  border-color: rgba(138, 91, 23, .68);
+  background: linear-gradient(135deg, rgba(232, 191, 106, .34), rgba(255, 255, 255, .98) 55%, rgba(57, 185, 237, .12));
+  box-shadow: 0 8px 20px rgba(138, 91, 23, .12);
+}
+
+html[data-theme="light"] .report-copy-icon { color: #0b78a8; }
+html[data-theme="light"] .report-copy-status { color: #19764c; }
+html[data-theme="light"] .report-copy-status.is-error { color: #b42323; }
+
+@media (max-width: 640px) {
+  .report-head-tools {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .report-copy-stats {
+    width: 100%;
+    padding: 12px 14px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .report-copy-status { text-align: center; }
+}

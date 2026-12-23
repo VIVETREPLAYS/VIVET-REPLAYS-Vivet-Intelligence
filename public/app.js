@@ -228,6 +228,237 @@ function formatDuration(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
+// Misma prioridad y mismo reloj que goalClockLabel() en viewer.js. Así la
+// cronología de goles del informe, el texto copiado y el marcador del visor
+// muestran siempre exactamente el mismo minuto y segundo.
+function padGoalClock(value) {
+  const text = String(value ?? '').trim();
+  const match = /^(\d+):(\d{2})$/.exec(text);
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : text;
+}
+
+function formatGoalDuration(seconds) {
+  return padGoalClock(formatDuration(seconds));
+}
+
+function goalClockLabel(event) {
+  if (!event) return '--:--';
+  const time = typeof event.time === 'string' ? event.time.trim() : '';
+  if (time && time !== '--:--') return padGoalClock(time);
+  const hasTimeSec = event.timeSec !== null && event.timeSec !== undefined && event.timeSec !== '';
+  const timeSec = Number(event.timeSec);
+  if (hasTimeSec && Number.isFinite(timeSec) && timeSec >= 0) return formatGoalDuration(timeSec);
+  const hasGameTicks = event.gameTicks !== null && event.gameTicks !== undefined && event.gameTicks !== '';
+  const gameTicks = Number(event.gameTicks);
+  if (hasGameTicks && Number.isFinite(gameTicks) && gameTicks >= 0) return formatGoalDuration(gameTicks / 60);
+  const hasTick = event.tick !== null && event.tick !== undefined && event.tick !== '';
+  const tick = Number(event.tick);
+  if (hasTick && Number.isFinite(tick) && tick >= 0) return formatGoalDuration(tick / 60);
+  return '--:--';
+}
+
+let copyStatsTimer = null;
+let copyStatsBusy = false;
+
+function resetCopyStatsFeedback() {
+  if (copyStatsTimer) {
+    clearTimeout(copyStatsTimer);
+    copyStatsTimer = null;
+  }
+  const button = $('copyStatsBtn');
+  const status = $('copyStatsStatus');
+  button?.classList.remove('is-copied', 'is-error');
+  const icon = button?.querySelector('.report-copy-icon');
+  if (icon) icon.textContent = '⧉';
+  if (status) {
+    status.textContent = '';
+    status.classList.remove('is-error');
+  }
+}
+
+function showCopyStatsFeedback(copied) {
+  if (copyStatsTimer) clearTimeout(copyStatsTimer);
+  const button = $('copyStatsBtn');
+  const status = $('copyStatsStatus');
+  button?.classList.toggle('is-copied', copied);
+  button?.classList.toggle('is-error', !copied);
+  const icon = button?.querySelector('.report-copy-icon');
+  if (icon) icon.textContent = copied ? '✓' : '!';
+  if (status) {
+    status.textContent = t(copied ? 'report.copyStatsDone' : 'report.copyStatsError');
+    status.classList.toggle('is-error', !copied);
+  }
+  copyStatsTimer = window.setTimeout(resetCopyStatsFeedback, 2800);
+}
+
+async function writeTextToClipboard(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Algunos navegadores bloquean el portapapeles; se intenta el método clásico.
+    }
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.position = 'fixed';
+  area.style.top = '-1000px';
+  area.style.opacity = '0';
+  document.body.append(area);
+  const selection = window.getSelection();
+  const previousRange = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  let copied = false;
+  try {
+    area.select();
+    area.setSelectionRange(0, area.value.length);
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  if (selection && previousRange) {
+    selection.removeAllRanges();
+    selection.addRange(previousRange);
+  }
+  return copied;
+}
+
+function buildMatchStatsText(data) {
+  if (!data?.match) return '';
+  const match = data.match;
+  const redName = I18N.teamName('red', data);
+  const blueName = I18N.teamName('blue', data);
+  const redScore = Number(match.redScore) || 0;
+  const blueScore = Number(match.blueScore) || 0;
+  const number = value => (Number.isFinite(Number(value)) ? String(Number(value)) : '0');
+  const redMarker = '🔴';
+  const blueMarker = '🔵';
+  // Discord permite 2,000 caracteres por mensaje; 1,590 deja margen para
+  // espacios, emojis y diferencias al pegar el Markdown.
+  const summaryLimit = 1590;
+  const playersPerTeam = 5;
+  const scoreLine = `### ${redMarker} ${redName} **${redScore} - ${blueScore}** ${blueName} ${blueMarker}`;
+  const teamMarker = team => {
+    const value = String(team || '').toLowerCase();
+    if (value === 'blue') return blueMarker;
+    if (value === 'red') return redMarker;
+    return '⚪';
+  };
+
+  const goalLines = (Array.isArray(data.events) ? data.events : []).map(event => {
+    const scorer = event.player || t('report.goalFallback');
+    const ownGoal = event.ownGoal ? t('event.ownGoal') : '';
+    const assist = event.assist ? ` (Ast: ${event.assist})` : '';
+    return `• ${goalClockLabel(event)} — **${scorer}**${ownGoal}${assist}`;
+  });
+
+  const mvpLine = (() => {
+    if (!data.mvp?.name) return '';
+    const hasRating = data.mvp.rating !== null && data.mvp.rating !== undefined && data.mvp.rating !== '';
+    const rating = Number(data.mvp.rating);
+    const ratingText = hasRating && Number.isFinite(rating) ? ` — ${rating.toFixed(1)}` : '';
+    return `**🌟 ${t('report.copyMvpTitle')}:** **${data.mvp.name}**${ratingText}`;
+  })();
+
+  const byRating = (a, b) => {
+    const ratingDiff = Number(b.rating || 0) - Number(a.rating || 0);
+    return ratingDiff !== 0 ? ratingDiff : Number(b.indexScore || 0) - Number(a.indexScore || 0);
+  };
+  const allPlayers = (Array.isArray(data.players) ? data.players : [])
+    .filter(player => player && (player.nick || player.name));
+  const groups = [
+    { team: 'red', marker: redMarker, name: redName },
+    { team: 'blue', marker: blueMarker, name: blueName }
+  ].map(group => ({
+    ...group,
+    players: allPlayers
+      .filter(player => String(player.team || '').toLowerCase() === group.team)
+      .sort(byRating)
+  }));
+  const unknownPlayers = allPlayers
+    .filter(player => !['red', 'blue'].includes(String(player.team || '').toLowerCase()))
+    .sort(byRating);
+  if (unknownPlayers.length) {
+    groups.push({ team: 'unknown', marker: teamMarker('unknown'), name: t('teams.unknown'), players: unknownPlayers });
+  }
+
+  const build = (playerLimit, goalLimit) => {
+    const lines = [scoreLine];
+    if (mvpLine) lines.push('', mvpLine);
+    lines.push('', `### ⚽ ${t('report.copyGoalsTitle')}`);
+    if (!goalLines.length) {
+      lines.push('', `_${t('report.eventsEmpty')}_`);
+    } else {
+      lines.push('');
+      goalLines.slice(0, goalLimit).forEach(line => lines.push(line));
+      if (goalLimit < goalLines.length) lines.push(`_${t('report.copyMore', { count: goalLines.length - goalLimit })}_`);
+    }
+    if (allPlayers.length && playerLimit > 0) {
+      lines.push('', `### 🥇 ${t('report.copyPlayersCompactTitle')}`);
+      groups.forEach(group => {
+        if (!group.players.length) return;
+        lines.push('', `**${group.marker} ${group.name}**`);
+        group.players.slice(0, playerLimit).forEach(player => {
+          lines.push(`• **${player.nick || player.name || t('player.defaultName')}** — G ${number(player.goals)} · A ${number(player.assists)} · PTS ${Number(player.rating || 0).toFixed(1)}`);
+        });
+        if (group.players.length > playerLimit) {
+          lines.push(`_${t('report.copyMore', { count: group.players.length - playerLimit })}_`);
+        }
+      });
+    }
+    return lines.join('\n').trim();
+  };
+
+  let playerLimit = playersPerTeam;
+  let goalLimit = goalLines.length;
+  let text = build(playerLimit, goalLimit);
+
+  // Primero se recortan jugadores (de 5 a 1 por equipo) para conservar todos
+  // los goles; al final se recortan goles solo si aun así no cabe el mensaje.
+  while (text.length >= summaryLimit && playerLimit > 1) {
+    playerLimit -= 1;
+    text = build(playerLimit, goalLimit);
+  }
+  while (text.length >= summaryLimit && goalLimit > 0) {
+    goalLimit -= 1;
+    text = build(playerLimit, goalLimit);
+  }
+  if (text.length >= summaryLimit) {
+    playerLimit = 0;
+    text = build(playerLimit, goalLimit);
+  }
+  if (text.length >= summaryLimit) {
+    text = text.slice(0, summaryLimit - 1).trimEnd();
+  }
+  return text;
+}
+
+$('copyStatsBtn')?.addEventListener('click', async () => {
+  if (copyStatsBusy || !lastReport) return;
+  copyStatsBusy = true;
+  const button = $('copyStatsBtn');
+  if (button) {
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+  }
+  try {
+    const text = buildMatchStatsText(lastReport);
+    const copied = Boolean(text) && await writeTextToClipboard(text);
+    showCopyStatsFeedback(copied);
+  } catch (error) {
+    console.warn('No se pudieron copiar las estadísticas del partido:', error);
+    showCopyStatsFeedback(false);
+  } finally {
+    copyStatsBusy = false;
+    if (button) {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+    }
+  }
+});
+
 function updateReviewAvailability() {
   reviewBtn.disabled = !selectedFile || logoBusy.red || logoBusy.blue;
 }
@@ -1122,6 +1353,7 @@ function renderReport(data, { scroll = true } = {}) {
     leagueFullReport = data;
   }
   lastReport = data;
+  resetCopyStatsFeedback();
   const legacy = data.legacyFormat === true;
   const reportRoot = $('report');
   reportRoot.classList.toggle('is-legacy', legacy);
@@ -1276,7 +1508,7 @@ function renderReport(data, { scroll = true } = {}) {
     row.className = 'event-row';
     const time = document.createElement('b');
     time.className = 'event-time';
-    time.textContent = event.time || '--:--';
+    time.textContent = goalClockLabel(event);
     const marker = document.createElement('i');
     marker.className = `event-marker ${event.team === 'Blue' ? 'is-blue' : 'is-red'}`;
     const copy = document.createElement('div');
