@@ -28,6 +28,8 @@ const modeNote = $('modeNote');
 let selectedFile = null;
 let lastReport = null;
 let lastViewer = null;
+let lastShareId = '';
+let lastSavedMatchId = '';
 let leagueMode = false;
 let lagTestResolver = null;
 let progressTimer = null;
@@ -332,106 +334,210 @@ function buildMatchStatsText(data) {
   const blueName = I18N.teamName('blue', data);
   const redScore = Number(match.redScore) || 0;
   const blueScore = Number(match.blueScore) || 0;
-  const number = value => (Number.isFinite(Number(value)) ? String(Number(value)) : '0');
-  const redMarker = '🔴';
-  const blueMarker = '🔵';
   // Discord permite 2,000 caracteres por mensaje; 1,590 deja margen para
   // espacios, emojis y diferencias al pegar el Markdown.
   const summaryLimit = 1590;
-  const playersPerTeam = 5;
-  const scoreLine = `### ${redMarker} ${redName} **${redScore} - ${blueScore}** ${blueName} ${blueMarker}`;
-  const teamMarker = team => {
-    const value = String(team || '').toLowerCase();
-    if (value === 'blue') return blueMarker;
-    if (value === 'red') return redMarker;
-    return '⚪';
+  const fallbackPlayer = t('player.defaultName') || 'Jugador';
+  const teamKey = value => {
+    const key = String(value || '').toLowerCase();
+    return key === 'red' || key === 'blue' ? key : '';
   };
 
-  const goalLines = (Array.isArray(data.events) ? data.events : []).map(event => {
-    const scorer = event.player || t('report.goalFallback');
-    const ownGoal = event.ownGoal ? t('event.ownGoal') : '';
-    const assist = event.assist ? ` (Ast: ${event.assist})` : '';
-    return `• ${goalClockLabel(event)} — **${scorer}**${ownGoal}${assist}`;
+  // Primer gol recibido por cada equipo en cada tiempo. La fila 🧤 muestra
+  // cuándo se abrió la portería; si no hubo gol en contra, muestra ❌.
+  const firstGoalAgainst = {
+    red: { '1T': null, '2T': null },
+    blue: { '1T': null, '2T': null }
+  };
+  const clockSeconds = value => {
+    const parts = /^(\d+):(\d{2})$/.exec(String(value || ''));
+    return parts ? Number(parts[1]) * 60 + Number(parts[2]) : Infinity;
+  };
+  const goalHalf = event => {
+    const label = goalClockLabel(event);
+    const prefixed = /^([12])T\s+(.+)$/i.exec(label);
+    const clockText = prefixed ? prefixed[2].trim() : label.trim();
+    const clock = clockText && clockText !== '--:--' ? padGoalClock(clockText) : '';
+    const fallbackHalf = (Number(match.part) || 1) > 1 ? '2T' : '1T';
+    return {
+      half: prefixed ? `${prefixed[1]}T` : fallbackHalf,
+      clock,
+      seconds: clock ? clockSeconds(clock) : Infinity
+    };
+  };
+  const addGoalAgainst = (team, event) => {
+    const { half, clock, seconds } = goalHalf(event);
+    const current = firstGoalAgainst[team]?.[half];
+    if (!current) {
+      firstGoalAgainst[team][half] = { clock, seconds };
+    } else if (seconds < current.seconds) {
+      current.clock = clock;
+      current.seconds = seconds;
+    }
+  };
+
+  const scorers = { red: new Map(), blue: new Map() };
+  const assisters = { red: new Map(), blue: new Map() };
+  const ownGoals = { red: new Map(), blue: new Map() };
+  const add = (map, name, amount = 1) => {
+    const clean = String(name || '').trim() || fallbackPlayer;
+    map.set(clean, (map.get(clean) || 0) + amount);
+  };
+  (Array.isArray(data.events) ? data.events : []).forEach(event => {
+    if (!event) return;
+    const team = teamKey(event.team);
+    if (!team) return;
+    const opponent = team === 'red' ? 'blue' : 'red';
+    addGoalAgainst(opponent, event);
+    if (event.ownGoal) {
+      // El campo `team` es el equipo que recibe el gol; el autogol lo cometió
+      // el equipo contrario y se lista en su propia sección OGS.
+      add(ownGoals[opponent], event.player);
+      return;
+    }
+    add(scorers[team], event.player);
+    if (event.assist) add(assisters[team], event.assist);
   });
 
-  const mvpLine = (() => {
-    if (!data.mvp?.name) return '';
-    const hasRating = data.mvp.rating !== null && data.mvp.rating !== undefined && data.mvp.rating !== '';
-    const rating = Number(data.mvp.rating);
-    const ratingText = hasRating && Number.isFinite(rating) ? ` — ${rating.toFixed(1)}` : '';
-    return `**🌟 ${t('report.copyMvpTitle')}:** **${data.mvp.name}**${ratingText}`;
-  })();
-
-  const byRating = (a, b) => {
-    const ratingDiff = Number(b.rating || 0) - Number(a.rating || 0);
-    return ratingDiff !== 0 ? ratingDiff : Number(b.indexScore || 0) - Number(a.indexScore || 0);
+  const grouped = map => Array.from(map.entries())
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es', { sensitivity: 'base' }))
+    .map(([name, count]) => `${name} x${count}`);
+  const lists = {
+    goalsRed: grouped(scorers.red),
+    goalsBlue: grouped(scorers.blue),
+    assistsRed: grouped(assisters.red),
+    assistsBlue: grouped(assisters.blue),
+    ogsRed: grouped(ownGoals.red),
+    ogsBlue: grouped(ownGoals.blue)
   };
-  const allPlayers = (Array.isArray(data.players) ? data.players : [])
-    .filter(player => player && (player.nick || player.name));
-  const groups = [
-    { team: 'red', marker: redMarker, name: redName },
-    { team: 'blue', marker: blueMarker, name: blueName }
-  ].map(group => ({
-    ...group,
-    players: allPlayers
-      .filter(player => String(player.team || '').toLowerCase() === group.team)
-      .sort(byRating)
-  }));
-  const unknownPlayers = allPlayers
-    .filter(player => !['red', 'blue'].includes(String(player.team || '').toLowerCase()))
-    .sort(byRating);
-  if (unknownPlayers.length) {
-    groups.push({ team: 'unknown', marker: teamMarker('unknown'), name: t('teams.unknown'), players: unknownPlayers });
-  }
+  const limits = Object.fromEntries(Object.entries(lists).map(([key, entries]) => [key, entries.length]));
 
-  const build = (playerLimit, goalLimit) => {
-    const lines = [scoreLine];
-    if (mvpLine) lines.push('', mvpLine);
-    lines.push('', `### ⚽ ${t('report.copyGoalsTitle')}`);
-    if (!goalLines.length) {
-      lines.push('', `_${t('report.eventsEmpty')}_`);
+  const incidentKeys = {
+    rr: 'Reinicio de partido',
+    swap: 'Cambio de equipo',
+    pause: 'Pausa manual',
+    stop: 'Partido detenido',
+    change: 'Cambio de jugador'
+  };
+  const incidents = (Array.isArray(data.league?.events) ? data.league.events : [])
+    .filter(event => event && event.selected !== false && !event.startsMatch && incidentKeys[event.type])
+    .map(event => {
+      const time = goalClockLabel(event);
+      const meta = [];
+      if (event.target) meta.push(event.target);
+      if (event.author) meta.push(`por ${event.author}`);
+      return `${time !== '--:--' ? `${time} — ` : ''}${incidentKeys[event.type]}${meta.length ? ` (${meta.join(' · ')})` : ''}`;
+    });
+  let incidentLimit = incidents.length;
+
+  // Usa la URL pública de la repetición cuando existe; si no, la página actual.
+  const currentUrl = window.location.href;
+  const explicitShare = [
+    data.share?.url,
+    data.shareUrl,
+    match.shareUrl,
+    match.publicUrl
+  ].map(value => String(value || '').trim()).find(Boolean) || '';
+  let sharedUrl = '';
+  if (/^\/r\//i.test(window.location.pathname)) {
+    sharedUrl = currentUrl;
+  } else if (explicitShare) {
+    try {
+      const parsed = new URL(explicitShare, window.location.origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') sharedUrl = parsed.href;
+    } catch { /* URL no válida: se usa la página actual */ }
+  } else {
+    const shareId = String(match.shareId || lastShareId || '').trim();
+    if (/^[a-f0-9]{32}$/i.test(shareId)) {
+      sharedUrl = `${window.location.origin}/r/${shareId}`;
+    }
+  }
+  if (!sharedUrl) sharedUrl = currentUrl;
+
+  const goalkeeperClock = (team, half) => {
+    const first = firstGoalAgainst[team]?.[half];
+    if (!first) return `${half} ❌ ⏱️`;
+    return `${half} ${first.clock || '--:--'} ⏱️`;
+  };
+  const goalkeeperLine = team => `\`🧤\` : : \`${goalkeeperClock(team, '1T')}\` | \`${goalkeeperClock(team, '2T')}\``;
+  const formatEntries = (entries, max) => {
+    if (!entries.length) return '❌';
+    if (max <= 0) return '…';
+    return entries.slice(0, max).join(', ') + (max < entries.length ? ', …' : '');
+  };
+  const build = () => {
+    const lines = [
+      '## : : **VIVET  〡  D1  〡 JORNADA #1** : :',
+      `: : **${redName}** \`[${redScore}]-[${blueScore}]\` **${blueName}** : :`,
+      '',
+      `: : | **${redName}**`,
+      '',
+      `\`⚽\` ${formatEntries(lists.goalsRed, limits.goalsRed)}`,
+      `\`👟\` ${formatEntries(lists.assistsRed, limits.assistsRed)}`,
+      goalkeeperLine('red'),
+      `\`🤡\` **OGS:** ${formatEntries(lists.ogsRed, limits.ogsRed)}`,
+      '',
+      `: : | **${blueName}**`,
+      '',
+      `\`⚽\` ${formatEntries(lists.goalsBlue, limits.goalsBlue)}`,
+      `\`👟\` ${formatEntries(lists.assistsBlue, limits.assistsBlue)}`,
+      goalkeeperLine('blue'),
+      `\`🤡\` **OGS:** ${formatEntries(lists.ogsBlue, limits.ogsBlue)}`,
+      '',
+      '**INCIDENTES:**'
+    ];
+    if (!incidents.length) {
+      lines.push('- *Ninguno.*');
     } else {
-      lines.push('');
-      goalLines.slice(0, goalLimit).forEach(line => lines.push(line));
-      if (goalLimit < goalLines.length) lines.push(`_${t('report.copyMore', { count: goalLines.length - goalLimit })}_`);
+      incidents.slice(0, incidentLimit).forEach(incident => lines.push(`- ${incident}`));
+      if (incidentLimit < incidents.length) lines.push('- …');
     }
-    if (allPlayers.length && playerLimit > 0) {
-      lines.push('', `### 🥇 ${t('report.copyPlayersCompactTitle')}`);
-      groups.forEach(group => {
-        if (!group.players.length) return;
-        lines.push('', `**${group.marker} ${group.name}**`);
-        group.players.slice(0, playerLimit).forEach(player => {
-          lines.push(`• **${player.nick || player.name || t('player.defaultName')}** — G ${number(player.goals)} · A ${number(player.assists)} · PTS ${Number(player.rating || 0).toFixed(1)}`);
-        });
-        if (group.players.length > playerLimit) {
-          lines.push(`_${t('report.copyMore', { count: group.players.length - playerLimit })}_`);
-        }
-      });
-    }
-    return lines.join('\n').trim();
+    lines.push('', `⭐ **MVP:** ${String(data.mvp?.name || '').trim() || 'Sin MVP'}`, sharedUrl);
+    return lines.join('\n');
   };
 
-  let playerLimit = playersPerTeam;
-  let goalLimit = goalLines.length;
-  let text = build(playerLimit, goalLimit);
-
-  // Primero se recortan jugadores (de 5 a 1 por equipo) para conservar todos
-  // los goles; al final se recortan goles solo si aun así no cabe el mensaje.
-  while (text.length >= summaryLimit && playerLimit > 1) {
-    playerLimit -= 1;
-    text = build(playerLimit, goalLimit);
+  // Primero se acortan las listas con más de un nombre y los incidentes; así
+  // cada estadística conserva al menos un nombre mientras sea posible. Después
+  // se sustituyen las listas restantes por “…” y, como último recurso, se
+  // recorta el texto duro para garantizar el límite de Discord.
+  while (build().length >= summaryLimit) {
+    let bestKey = '';
+    let bestSaving = 0;
+    Object.keys(lists).forEach(key => {
+      if (limits[key] <= 1) return;
+      const saving = (lists[key][limits[key] - 1]?.length || 0) + 2;
+      if (saving > bestSaving) {
+        bestKey = key;
+        bestSaving = saving;
+      }
+    });
+    if (incidentLimit > 0) {
+      const saving = (incidents[incidentLimit - 1]?.length || 0) + 1;
+      if (saving > bestSaving) {
+        bestKey = 'incidents';
+        bestSaving = saving;
+      }
+    }
+    if (!bestKey) break;
+    if (bestKey === 'incidents') incidentLimit -= 1;
+    else limits[bestKey] -= 1;
   }
-  while (text.length >= summaryLimit && goalLimit > 0) {
-    goalLimit -= 1;
-    text = build(playerLimit, goalLimit);
+  while (build().length >= summaryLimit) {
+    let bestKey = '';
+    let bestSaving = 0;
+    Object.keys(lists).forEach(key => {
+      if (limits[key] <= 0) return;
+      const saving = (lists[key][limits[key] - 1]?.length || 0) + 2;
+      if (saving > bestSaving) {
+        bestKey = key;
+        bestSaving = saving;
+      }
+    });
+    if (!bestKey) break;
+    limits[bestKey] -= 1;
   }
-  if (text.length >= summaryLimit) {
-    playerLimit = 0;
-    text = build(playerLimit, goalLimit);
-  }
-  if (text.length >= summaryLimit) {
-    text = text.slice(0, summaryLimit - 1).trimEnd();
-  }
+  let text = build();
+  if (text.length >= summaryLimit) text = text.slice(0, summaryLimit - 1).trimEnd();
   return text;
 }
 
@@ -1538,6 +1644,16 @@ function renderReport(data, { scroll = true } = {}) {
   if (scroll) $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// Si se crea el enlace público mientras sigue abierto el partido guardado, el
+// acta de copiar puede usarlo sin obligar a cerrar y reabrir la repetición.
+document.addEventListener('vivet:share-changed', event => {
+  const shareId = String(event?.detail?.shareId || '').trim();
+  const matchId = String(event?.detail?.matchId || '').trim();
+  if (!shareId) return;
+  if (matchId && matchId !== lastSavedMatchId) return;
+  lastShareId = shareId;
+});
+
 // Reabre una repetición guardada en MIS PARTIDOS sin volver a analizar el archivo.
 window.openSavedMatch = payload => {
   if (!payload?.report) return false;
@@ -1547,6 +1663,8 @@ window.openSavedMatch = payload => {
       savedReplayBar.classList.remove('hidden');
     }
     lastViewer = payload.viewer || null;
+    lastShareId = String(payload.match?.shareId || payload.report?.match?.shareId || '').trim();
+    lastSavedMatchId = String(payload.match?.id || '').trim();
     leagueFullReport = null;
     dismissedSwapKey = null;
     heatmapSelectedName = null;
@@ -1609,6 +1727,8 @@ reviewBtn.addEventListener('click', async () => {
   }
   window.unlockViewerAudio?.();
   savedReplayBar?.classList.add('hidden');
+  lastShareId = '';
+  lastSavedMatchId = '';
   $('report').classList.add('hidden');
   showError('');
   showTeamError('');
@@ -1734,6 +1854,8 @@ $('newAnalysisBtn').addEventListener('click', () => {
   savedReplayBar?.classList.add('hidden');
   lastViewer = null;
   lastReport = null;
+  lastShareId = '';
+  lastSavedMatchId = '';
   leagueFullReport = null;
   dismissedSwapKey = null;
   heatmapSelectedName = null;

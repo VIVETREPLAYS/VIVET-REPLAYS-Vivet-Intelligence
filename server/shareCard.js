@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FONT_DIR = path.join(__dirname, 'assets', 'fonts');
 const CACHE_DIR = path.join(os.tmpdir(), 'vivet-replay-cards');
-const CACHE_VERSION = 'share-card-v1';
+const CACHE_VERSION = 'share-card-v2';
 const MEMORY_CACHE_ENTRIES = 8;
 const MEMORY_CACHE_BYTES = 12 * 1024 * 1024;
 const DISK_CACHE_ENTRIES = 64;
@@ -496,12 +496,18 @@ function drawCrest(ctx, { cx, cy, radius, color, image }) {
   ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
 
   if (image) {
-    const scale = Math.max((radius * 2) / image.width, (radius * 2) / image.height);
+    // Equivalente a object-fit: cover / preserveAspectRatio="xMidYMid slice".
+    // El sobreencuadre mínimo permite elevar ligeramente la foto sin dejar
+    // descubierto el borde inferior del marco circular.
+    const frameSize = radius * 2;
+    const coverScale = Math.max(frameSize / image.width, frameSize / image.height);
+    const scale = coverScale * 1.08;
     const drawWidth = image.width * scale;
     const drawHeight = image.height * scale;
+    const lift = radius * 0.06;
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(image, cx - drawWidth / 2, cy - drawHeight / 2, drawWidth, drawHeight);
+    ctx.drawImage(image, cx - drawWidth / 2, cy - drawHeight / 2 - lift, drawWidth, drawHeight);
 
     const shade = ctx.createRadialGradient(cx, cy - radius * .1, radius * .2, cx, cy, radius);
     shade.addColorStop(0, 'rgba(255,255,255,.03)');

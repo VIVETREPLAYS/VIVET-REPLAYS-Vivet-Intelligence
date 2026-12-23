@@ -3017,6 +3017,20 @@
     }
   }
 
+  function drawExportWatermark(ctx, w, h) {
+    const fontSize = Math.max(10, Math.round(w * 0.011));
+    const margin = Math.max(12, Math.round(Math.min(w, h) * 0.026));
+    ctx.save();
+    ctx.font = `600 ${fontSize}px "DM Sans", Arial, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(255,255,255,0.30)';
+    ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    ctx.shadowBlur = Math.max(2, Math.round(fontSize * 0.25));
+    ctx.fillText('VIVET INTELLIGENCE REPLAYS', w - margin, h - margin);
+    ctx.restore();
+  }
+
   function composeExportFrame(session) {
     if (!session || !session.ctx) return;
     const w = session.canvas.width;
@@ -3028,6 +3042,9 @@
     if (coachEnabled && coachCanvas && coachCanvas.width && coachCanvas.height) {
       session.ctx.drawImage(coachCanvas, 0, 0, w, h);
     }
+    // La marca solo se estampa en el canvas temporal de exportación, nunca en
+    // el visor ni en el lienzo de reproducción.
+    drawExportWatermark(session.ctx, w, h);
   }
 
   function exportAnimationFrame(session) {

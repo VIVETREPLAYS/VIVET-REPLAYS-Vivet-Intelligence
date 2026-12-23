@@ -142,7 +142,12 @@
         statusNode.textContent = copied ? t('matches.share.copied') : payload.url;
         statusNode.title = payload.url;
       }
-      if (payload.shareId) match.shareId = payload.shareId;
+      if (payload.shareId) {
+        match.shareId = payload.shareId;
+        document.dispatchEvent(new CustomEvent('vivet:share-changed', {
+          detail: { matchId: match.id, shareId: payload.shareId, url: payload.url }
+        }));
+      }
     } catch (error) {
       if (statusNode) {
         statusNode.textContent = localizeError(error, 'matches.share.error');
