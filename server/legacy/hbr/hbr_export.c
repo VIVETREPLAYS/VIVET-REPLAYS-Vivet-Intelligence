@@ -320,7 +320,8 @@ int main(int argc, char **argv)
 	fputs("],\"goals\":[", stdout);
 	for (i = 0; i < goal_count; ++i) {
 		if (i) fputc(',', stdout);
-		fprintf(stdout, "{\"frame\":%u,\"team\":\"%s\"}", goals[i].frame,
+		fprintf(stdout, "{\"frame\":%u,\"gameTicks\":%u,\"team\":\"%s\"}",
+				goals[i].frame, goals[i].game_ticks,
 				goals[i].team == HBR_RED ? "Red" : "Blue");
 	}
 	fputs("],\"chat\":[", stdout);

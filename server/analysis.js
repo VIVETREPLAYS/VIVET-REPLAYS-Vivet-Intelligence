@@ -49,13 +49,18 @@ async function buildLegacyPayload({ filename, size, parsed, teamIdentity, simula
     if (player.team === 'Red') redTeam.push(player.name);
     else if (player.team === 'Blue') blueTeam.push(player.name);
   }
-  const goalTimes = (parsed.goals || []).map((goal, index) => ({
-    match: 0,
-    goal: index,
-    replayTick: goal.frame,
-    gameTicks: goal.frame,
-    time: legacyTimeLabel(goal.frame)
-  }));
+  const goalTimes = (parsed.goals || []).map((goal, index) => {
+    const gameTicks = Number.isFinite(Number(goal.gameTicks))
+      ? Number(goal.gameTicks)
+      : Number(goal.frame);
+    return {
+      match: 0,
+      goal: index,
+      replayTick: goal.frame,
+      gameTicks,
+      time: legacyTimeLabel(gameTicks)
+    };
+  });
   const match = {
     redTeam,
     blueTeam,

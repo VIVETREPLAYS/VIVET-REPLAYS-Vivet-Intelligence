@@ -38,6 +38,7 @@
       <a class="top-nav-link active" href="#top" data-i18n="nav.home">INICIO</a>
       <a class="top-nav-link" href="#analyzer" data-i18n="nav.analyze">ANALIZAR</a>
       <a class="top-nav-link" href="#myMatches" data-i18n="nav.replays">REPLAYS</a>
+      <a class="top-nav-link top-nav-community" href="#communityMatches" data-i18n="nav.community">PARTIDOS DE LA COMUNIDAD</a>
     </nav>
 
     <a class="share-home-btn" href="/"><span aria-hidden="true">↗</span> <span data-i18n="share.home">ENTRAR A VIVET REPLAYS</span></a>
@@ -291,8 +292,31 @@
             <div class="viewer-goal" id="viewerGoal" aria-live="polite">
               <span data-i18n="viewer.goal">¡GOL!</span><b id="viewerGoalTeam">EQUIPO</b><small id="viewerGoalDetail"></small>
             </div>
+            <div class="viewer-pause-overlay" id="viewerPauseOverlay" aria-hidden="true">
+              <div class="viewer-pause-card">
+                <span class="viewer-pause-icon" aria-hidden="true"><i></i><i></i></span>
+                <span class="viewer-pause-text" data-i18n="viewer.pausedTitle">PARTIDO EN PAUSA</span>
+              </div>
+            </div>
+            <div class="viewer-game-pause-overlay" id="viewerGamePauseOverlay" role="status" aria-live="polite" aria-hidden="true">
+              <div class="viewer-game-pause-banner">
+                <span class="viewer-game-pause-ornament" aria-hidden="true"></span>
+                <span class="viewer-game-pause-text" data-i18n="viewer.gamePausedTitle">EL PARTIDO FUE PAUSADO</span>
+                <span class="viewer-game-pause-ornament" aria-hidden="true"></span>
+              </div>
+            </div>
             <button class="viewer-audio-hint" id="viewerAudioHint" type="button" data-i18n="viewer.audioHint">TOCA PARA ACTIVAR EL SONIDO</button>
             <div class="viewer-tip" id="viewerTip" data-i18n="viewer.tip">ESPACIO: pausar · M: silenciar</div>
+            <div class="viewer-export-hud" id="viewerExportHud" role="status" aria-live="polite" hidden>
+              <div class="viewer-export-hud-head">
+                <span class="viewer-export-rec" id="viewerExportRec" aria-hidden="true"></span>
+                <span class="viewer-export-label" id="viewerExportLabel"></span>
+                <span class="viewer-export-elapsed" id="viewerExportElapsed"></span>
+              </div>
+              <progress class="viewer-export-progress" id="viewerExportProgress" max="100" value="0" aria-hidden="true"></progress>
+              <p class="viewer-export-detail" id="viewerExportDetail" hidden></p>
+              <button class="viewer-export-stop" id="viewerExportStop" type="button" hidden></button>
+            </div>
             <div class="viewer-league-alert hidden" id="viewerLeagueAlert" role="status" aria-live="polite">
               <span class="viewer-league-alert-icon" id="viewerLeagueIcon" aria-hidden="true">!</span>
               <div class="viewer-league-alert-copy">
@@ -351,6 +375,38 @@
               <option value="4">4x</option>
             </select>
             <button id="viewerMute" type="button" aria-pressed="false" aria-label="Silenciar partido" data-i18n-aria-label="viewer.muteAria">SILENCIAR PARTIDO</button>
+            <div class="viewer-export">
+              <button id="viewerExportToggle" class="viewer-export-toggle" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="viewerExportMenu" data-i18n="viewer.export.button" data-i18n-aria-label="viewer.export.buttonAria">Exportar video</button>
+              <div class="viewer-export-menu" id="viewerExportMenu" role="menu" aria-label="Opciones para exportar video" data-i18n-aria-label="viewer.export.menuAria" hidden>
+                <span class="viewer-export-title" data-i18n="viewer.export.title">¿QUÉ QUIERES EXPORTAR?</span>
+                <button class="viewer-export-option" id="viewerExportNow" type="button" role="menuitem">
+                  <span class="viewer-export-option-icon viewer-export-option-icon-rec" aria-hidden="true"></span>
+                  <span class="viewer-export-option-copy">
+                    <b data-i18n="viewer.export.now">Grabar clip desde ahora</b>
+                    <small data-i18n="viewer.export.nowHint">Graba en tiempo real hasta que pulses detener.</small>
+                  </span>
+                </button>
+                <button class="viewer-export-option" id="viewerExportFull" type="button" role="menuitem">
+                  <span class="viewer-export-option-icon" aria-hidden="true">↺</span>
+                  <span class="viewer-export-option-copy">
+                    <b data-i18n="viewer.export.full">Exportar partido completo</b>
+                    <small data-i18n="viewer.export.fullHint">Desde 0:00 hasta el final; se descarga al terminar.</small>
+                  </span>
+                </button>
+                <div class="viewer-export-goal-wrap">
+                  <button class="viewer-export-option" id="viewerExportGoalToggle" type="button" role="menuitem" aria-expanded="false" aria-controls="viewerExportGoals">
+                    <span class="viewer-export-option-icon" aria-hidden="true">◎</span>
+                    <span class="viewer-export-option-copy">
+                      <b data-i18n="viewer.export.goal">Clip de gol</b>
+                      <small id="viewerExportGoalHint" data-i18n="viewer.export.goalHint">5 s antes y 3 s después del gol.</small>
+                    </span>
+                    <span class="viewer-export-chevron" aria-hidden="true">▾</span>
+                  </button>
+                  <div class="viewer-export-goals" id="viewerExportGoals" role="group" aria-label="Elige un gol" data-i18n-aria-label="viewer.export.goalsAria" hidden></div>
+                </div>
+                <p class="viewer-export-foot" data-i18n="viewer.export.localNote">El video se genera en tu navegador, sin usar el servidor.</p>
+              </div>
+            </div>
           </div>
         </div>
         <div class="viewer-chat-panel">
@@ -460,6 +516,22 @@
           <p id="matchesSubtitle">Inicia sesión para guardar y ver los partidos que analices.</p>
         </div>
         <div id="matchesContent" class="matches-content" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="my-matches community-gallery" id="communityMatches">
+      <div class="matches-frame">
+        <span class="matches-corner tl" aria-hidden="true"></span>
+        <span class="matches-corner tr" aria-hidden="true"></span>
+        <span class="matches-corner bl" aria-hidden="true"></span>
+        <span class="matches-corner br" aria-hidden="true"></span>
+        <div class="matches-orbit" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="section-head matches-head">
+          <div class="eyebrow" data-i18n="community.eyebrow">VIVET ARCHIVE / COMUNIDAD</div>
+          <h2 data-i18n-html="community.title">PARTIDOS DE LA <em>COMUNIDAD</em></h2>
+          <p id="communitySubtitle" data-i18n="community.subtitle">Cada repetición analizada se comparte aquí. Abre cualquiera para revivirla en el visor completo.</p>
+        </div>
+        <div id="communityMatchesContent" class="matches-content" aria-live="polite"></div>
       </div>
     </section>
 
@@ -743,5 +815,6 @@
   <script src="/app.js"></script>
   <script src="/auth.js"></script>
   <script src="/matches.js"></script>
+  <script src="/community.js"></script>
 </body>
 </html>

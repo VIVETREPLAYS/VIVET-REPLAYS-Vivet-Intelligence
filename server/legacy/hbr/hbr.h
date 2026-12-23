@@ -23,6 +23,8 @@ enum hbr_bg_type { HBR_BG_NONE = 0, HBR_BG_GRASS = 1, HBR_BG_HOCKEY = 2 };
 
 struct hbr_goal_timestamp {
 	uint32_t frame;
+	// Reloj real de juego en ticks de 60 Hz. No incluye saques ni pausas.
+	uint32_t game_ticks;
 	enum hbr_team team;
 };
 

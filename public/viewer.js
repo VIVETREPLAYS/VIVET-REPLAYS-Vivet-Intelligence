@@ -16,6 +16,23 @@
   const speedSelect = $('viewerSpeed');
   const muteButton = $('viewerMute');
   const audioHint = $('viewerAudioHint');
+  const exportToggle = $('viewerExportToggle');
+  const exportMenu = $('viewerExportMenu');
+  const exportNow = $('viewerExportNow');
+  const exportFull = $('viewerExportFull');
+  const exportGoalToggle = $('viewerExportGoalToggle');
+  const exportGoals = $('viewerExportGoals');
+  const exportGoalHint = $('viewerExportGoalHint');
+  const exportHud = $('viewerExportHud');
+  const exportRec = $('viewerExportRec');
+  const exportLabel = $('viewerExportLabel');
+  const exportElapsed = $('viewerExportElapsed');
+  const exportProgress = $('viewerExportProgress');
+  const exportDetail = $('viewerExportDetail');
+  const exportStop = $('viewerExportStop');
+  if (exportMenu && exportMenu.parentElement !== document.body) document.body.appendChild(exportMenu);
+  const pauseOverlay = $('viewerPauseOverlay');
+  const gamePauseOverlay = $('viewerGamePauseOverlay');
   const goalBanner = $('viewerGoal');
   const leagueAlert = $('viewerLeagueAlert');
   const leagueAlertIcon = $('viewerLeagueIcon');
@@ -58,6 +75,11 @@
   let report = null;
   let pos = 0;
   let playing = false;
+  // `paused` y `scrubbing` bloquean por completo cualquier disparo de audio.
+  // Se mantienen separados de `playing` para poder silenciar la línea de tiempo
+  // sin alterar la posición ni el estado de reproducción.
+  let paused = true;
+  let scrubbing = false;
   let lastFrameTime = 0;
   let timeline = [];
   let goalPairs = [];
@@ -78,12 +100,20 @@
   let leagueAlertSignature = '';
   let leagueAlertKey = '';
   let leagueAlertDismissedKey = '';
+  let exportMenuOpen = false;
+  let exportSession = null;
+  let exportNoticeTimer = 0;
+  let exportNotice = null;
 
   let muted = readMuted();
   let audio = null;
   let masterGain = null;
   let crowdGain = null;
+  let audioDestination = null;
+  let masterOutputConnected = false;
+  let exportOutputConnected = false;
   let crowdSource = null;
+  const activeSamples = new Set();
   let soundBuffers = {};
   let soundLoading = null;
   let soundFailed = false;
@@ -194,15 +224,74 @@
   }
 
   // ---------------------------------------------------------------- AUDIO
+  // La salida principal (altavoces) se conecta una sola vez y nunca se
+  // desconecta ni se cierra. La exportación añade una rama en paralelo.
+  function connectMainAudioOutput() {
+    if (!audio || !masterGain || masterOutputConnected) return;
+    try {
+      masterGain.connect(audio.destination);
+      masterOutputConnected = true;
+    } catch (error) {
+      console.warn('No se pudo conectar la salida principal de audio:', error);
+    }
+  }
+
+  function ensureExportAudioDestination() {
+    if (!audio || !masterGain) return null;
+    if (!audioDestination) {
+      try {
+        audioDestination = audio.createMediaStreamDestination();
+        exportOutputConnected = false;
+      } catch (error) {
+        audioDestination = null;
+        console.warn('No se pudo preparar el audio para la exportación:', error);
+        return null;
+      }
+    }
+    if (!exportOutputConnected) {
+      try {
+        // Bifurcación en paralelo: el máster sigue alimentando los altavoces y,
+        // además, envía la misma señal al destino que graba el video.
+        masterGain.connect(audioDestination);
+        exportOutputConnected = true;
+      } catch (error) {
+        audioDestination = null;
+        exportOutputConnected = false;
+        console.warn('No se pudo conectar el audio de la exportación:', error);
+        return null;
+      }
+    }
+    return audioDestination;
+  }
+
+  function resumeAudioContext() {
+    if (!audio || audio.state === 'running' || typeof audio.resume !== 'function') return;
+    try {
+      const resume = audio.resume();
+      if (resume && typeof resume.catch === 'function') {
+        resume.catch(error => {
+          console.warn('El navegador aún no permite reanudar el audio del visor:', error);
+        });
+      }
+    } catch (error) {
+      console.warn('El navegador aún no permite reanudar el audio del visor:', error);
+    }
+  }
+
   function ensureAudioGraph() {
-    if (audio) return true;
+    if (audio) {
+      connectMainAudioOutput();
+      ensureExportAudioDestination();
+      return true;
+    }
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return false;
     try {
       audio = new AudioContextClass();
       masterGain = audio.createGain();
       masterGain.gain.value = muted ? 0 : 0.85;
-      masterGain.connect(audio.destination);
+      connectMainAudioOutput();
+      ensureExportAudioDestination();
       crowdGain = audio.createGain();
       crowdGain.gain.value = 0;
       crowdGain.connect(masterGain);
@@ -210,12 +299,18 @@
     } catch (error) {
       console.error('No se pudo preparar el audio del visor:', error);
       audio = null;
+      masterGain = null;
+      crowdGain = null;
+      audioDestination = null;
+      masterOutputConnected = false;
+      exportOutputConnected = false;
       return false;
     }
   }
 
   function startCrowdLoop() {
     if (!audio || crowdSource || !soundBuffers.crowd) return;
+    if (paused || scrubbing || !playing || muted || !data) return;
     try {
       crowdSource = audio.createBufferSource();
       crowdSource.buffer = soundBuffers.crowd;
@@ -223,8 +318,32 @@
       crowdSource.connect(crowdGain);
       crowdSource.start();
     } catch (error) {
+      crowdSource = null;
       console.warn('No se pudo iniciar el ambiente del estadio:', error);
     }
+  }
+
+  function stopCrowdLoop() {
+    if (!crowdSource) return;
+    const source = crowdSource;
+    crowdSource = null;
+    try { source.stop(); } catch { /* la fuente ya terminó */ }
+    try { source.disconnect(); } catch { /* ya desconectada */ }
+  }
+
+  function stopActiveSamples() {
+    for (const sample of Array.from(activeSamples)) {
+      activeSamples.delete(sample);
+      try { sample.source.stop(); } catch { /* el sonido ya terminó */ }
+      try { sample.source.disconnect(); } catch { /* ya desconectado */ }
+      try { sample.gain.disconnect(); } catch { /* ya desconectado */ }
+    }
+  }
+
+  function stopAllViewerAudio() {
+    stopActiveSamples();
+    stopCrowdLoop();
+    if (audio && crowdGain) crowdGain.gain.setTargetAtTime(0, audio.currentTime, 0.02);
   }
 
   async function loadSounds() {
@@ -243,7 +362,6 @@
       ]);
       soundBuffers = { kick, goal, crowd };
       soundFailed = false;
-      startCrowdLoop();
       applyMix();
       updateAudioUi();
       return true;
@@ -260,8 +378,11 @@
   function applyMix() {
     if (!audio) return;
     const now = audio.currentTime;
+    const crowdAllowed = Boolean(data) && playing && !paused && !scrubbing && !muted;
     if (masterGain) masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, now, 0.025);
-    if (crowdGain) crowdGain.gain.setTargetAtTime(!data || muted ? 0 : (playing ? 0.075 : 0.028), now, 0.18);
+    if (crowdGain) crowdGain.gain.setTargetAtTime(crowdAllowed ? 0.075 : 0, now, 0.18);
+    if (crowdAllowed) startCrowdLoop();
+    else stopCrowdLoop();
   }
 
   function updateAudioUi() {
@@ -310,9 +431,11 @@
   }
 
   function playSample(name, volume, rate = 1) {
+    if (paused || scrubbing || !playing) return;
     if (!audio || audio.state !== 'running' || muted) return;
     const buffer = soundBuffers[name];
     if (!buffer) return;
+    const sample = { source: null, gain: null };
     try {
       const source = audio.createBufferSource();
       source.buffer = buffer;
@@ -321,27 +444,65 @@
       gain.gain.value = volume;
       source.connect(gain);
       gain.connect(masterGain);
+      sample.source = source;
+      sample.gain = gain;
+      activeSamples.add(sample);
+      source.onended = () => {
+        activeSamples.delete(sample);
+        try { source.disconnect(); } catch { /* ya desconectada */ }
+        try { gain.disconnect(); } catch { /* ya desconectado */ }
+      };
       source.start();
     } catch (error) {
+      activeSamples.delete(sample);
       console.warn('No se pudo reproducir un sonido del partido:', error);
     }
   }
 
   // --------------------------------------------------------------- TIMELINE
+  function goalClockLabel(pair) {
+    const event = pair?.event;
+    const time = typeof event?.time === 'string' ? event.time.trim() : '';
+    if (time && time !== '--:--') return time;
+    if (event?.gameTicks !== null && event?.gameTicks !== undefined) {
+      const gameTicks = Number(event.gameTicks);
+      if (Number.isFinite(gameTicks) && gameTicks >= 0) return formatTime(gameTicks / 60);
+    }
+    return formatTime(Number(pair?.tick || 0) / 60);
+  }
+
   function buildTimeline() {
     const reportGoals = (report?.events || []).filter(event => event && (event.type === 'GOL' || event.type === 'Gol'));
     const sounds = Array.isArray(data?.sounds) ? data.sounds.slice() : [];
     sounds.sort((a, b) => Number(a?.tick || 0) - Number(b?.tick || 0));
-    let goalNumber = 0;
-    timeline = sounds.map(sound => {
-      const isGoal = sound?.type === 'goal';
-      const item = { ...sound, goalIndex: isGoal ? goalNumber : null };
-      if (isGoal) {
-        item.event = reportGoals[goalNumber] || null;
-        goalNumber += 1;
-      }
-      return item;
-    });
+    // Los eventos nuevos traen el tick real del gol en el replay. En ese caso
+    // el evento del informe manda: no emparejamos los sonidos de gol por orden,
+    // porque el visor puede contener más goles que el fragmento seleccionado.
+    const goalsWithTick = reportGoals.filter(event =>
+      event.tick !== null && event.tick !== undefined && Number.isFinite(Number(event.tick)));
+    if (reportGoals.length && goalsWithTick.length === reportGoals.length) {
+      const goalItems = reportGoals.map((event, goalIndex) => ({
+        tick: Number(event.tick),
+        type: 'goal',
+        team: event.team || null,
+        event,
+        goalIndex
+      }));
+      const nonGoalSounds = sounds.filter(sound => sound?.type !== 'goal');
+      timeline = [...nonGoalSounds, ...goalItems]
+        .sort((a, b) => Number(a?.tick || 0) - Number(b?.tick || 0));
+    } else {
+      let goalNumber = 0;
+      timeline = sounds.map(sound => {
+        const isGoal = sound?.type === 'goal';
+        const item = { ...sound, goalIndex: isGoal ? goalNumber : null };
+        if (isGoal) {
+          item.event = reportGoals[goalNumber] || null;
+          goalNumber += 1;
+        }
+        return item;
+      });
+    }
     goalPairs = timeline
       .filter(item => item.type === 'goal')
       .map(item => ({
@@ -372,23 +533,25 @@
       const side = goalSide(pair.event?.team || pair.team);
       const score = pair.event?.score;
       const label = `${I18N.teamName(side, report)}${score ? ` ${Number(score.red) || 0}-${Number(score.blue) || 0}` : ''}`;
+      const clock = goalClockLabel(pair);
       const percent = Math.max(0, Math.min(100, ((tick - firstTick) / span) * 100));
       const marker = document.createElement('button');
       marker.type = 'button';
       marker.className = `viewer-goal-mark ${side}`;
       marker.style.left = `${percent}%`;
       marker.tabIndex = -1;
-      marker.title = `${t('viewer.goal')} · ${label} · ${t('viewer.goalJump')}`;
-      marker.setAttribute('aria-label', `${t('viewer.goal')} · ${label} · ${t('viewer.goalJump')}`);
+      marker.title = `${t('viewer.goal')} · ${clock} · ${label} · ${t('viewer.goalJump')}`;
+      marker.setAttribute('aria-label', `${t('viewer.goal')} · ${clock} · ${label} · ${t('viewer.goalJump')}`);
       marker.addEventListener('click', event => {
         event.preventDefault();
         event.stopPropagation();
         if (!data?.frames?.length) return;
-        const every = Math.max(1, Number(data.every) || 1);
-        // Los ticks de HaxBall son 60 por segundo: retrocedemos 120 ticks para
-        // que la reproducción muestre la jugada desde dos segundos antes del gol.
-        const targetTick = Math.max(firstTick, tick - 2 * 60);
-        const index = Math.max(0, Math.min(data.frames.length - 1, Math.round((targetTick - firstTick) / every)));
+        // El marcador conserva la hora exacta del gol, pero el salto retrocede
+        // dos segundos de repetición para enseñar la jugada previa.
+        const firstFrameTick = Number(data.frames[0]?.tick) || 0;
+        const jumpTick = Math.max(firstFrameTick, tick - (2 * 60));
+        const index = Math.max(0, Math.min(data.frames.length - 1, lowerBoundTick(jumpTick)));
+        stopActiveSamples();
         pos = index;
         resetPlaybackCursor(index);
         hideGoal();
@@ -428,6 +591,7 @@
   }
 
   function processSounds(fromTick, toTick) {
+    if (paused || scrubbing || !playing) return;
     let kickCount = 0;
     let lastKickAt = -Infinity;
     const now = performance.now();
@@ -1694,7 +1858,7 @@
     }
     coachEnabled = next;
     if (coachEnabled) {
-      if (playing) setPlaying(false);
+      if (playing && !exportSession) setPlaying(false);
       coachDraft = null;
       coachPointer = null;
     }
@@ -2024,6 +2188,7 @@
 
     const tick = frameTick(i);
     syncHud(tick);
+    updateGamePauseOverlay(tick);
     updateChat(tick);
     if (seekInput) seekInput.value = String(i);
     void marginY;
@@ -2037,10 +2202,102 @@
     playButton.setAttribute('aria-label', playing ? t('viewer.pauseAria') : t('viewer.playAria'));
   }
 
+  // ------------------------------------------------------ PAUSA DEL JUEGO
+  // El estado de pausa de la sala no viaja en los fotogramas HBR2 del visor:
+  // durante una pausa el balón y los jugadores quedan inmóviles mientras el
+  // reloj de la repetición sigue avanzando. Detectamos esos tramos y dejamos
+  // fuera el saque inicial y el descanso posterior a un gol, donde el balón
+  // también permanece inmóvil en el centro del campo.
+  const GAME_PAUSE_MIN_TICKS = 90;
+  const GAME_PAUSE_MERGE_TICKS = 12;
+  let gamePauseRanges = [];
+  let gamePauseOverlayVisible = false;
+
+  function gameStillSignature(frame) {
+    const ball = Array.isArray(frame?.d) ? frame.d[0] : null;
+    const ballSignature = Array.isArray(ball)
+      ? `${Number(ball[0]) || 0},${Number(ball[1]) || 0}`
+      : 'none';
+    const players = Array.isArray(frame?.p)
+      ? frame.p
+          .map(player => `${Number(player?.[0]) || 0}:${Number(player?.[1]) || 0}:${Number(player?.[2]) || 0}`)
+          .sort()
+          .join('|')
+      : '';
+    return `${ballSignature}#${players}`;
+  }
+
+  function buildGamePauseRanges() {
+    gamePauseRanges = [];
+    const frames = data?.frames;
+    if (!Array.isArray(frames) || frames.length < 2) return;
+    const every = Math.max(1, Number(data.every) || 1);
+    const tickAt = index => Number(frames[index]?.tick ?? index * every);
+    const runs = [];
+    let startIndex = 0;
+    let previousSignature = gameStillSignature(frames[0]);
+    for (let index = 1; index < frames.length; index += 1) {
+      const signature = gameStillSignature(frames[index]);
+      if (signature === previousSignature) continue;
+      if (index - startIndex > 1) runs.push([startIndex, index - 1]);
+      startIndex = index;
+      previousSignature = signature;
+    }
+    if (frames.length - startIndex > 1) runs.push([startIndex, frames.length - 1]);
+
+    // Unirse solo a saltos mínimos: un jugador que entra o cambia de equipo
+    // puede partir un mismo tramo congelado en dos rachas consecutivas.
+    const merged = [];
+    for (const [fromIndex, toIndex] of runs) {
+      const startTick = tickAt(fromIndex);
+      const endTick = tickAt(toIndex);
+      const ball = Array.isArray(frames[fromIndex]?.d) ? frames[fromIndex].d[0] : null;
+      const centered = Array.isArray(ball)
+        && Math.abs(Number(ball[0]) || 0) < 0.01
+        && Math.abs(Number(ball[1]) || 0) < 0.01;
+      const previousRange = merged[merged.length - 1];
+      if (previousRange
+          && previousRange.centered === centered
+          && startTick - previousRange.endTick <= GAME_PAUSE_MERGE_TICKS) {
+        previousRange.endTick = endTick;
+      } else {
+        merged.push({ startTick, endTick, centered });
+      }
+    }
+
+    gamePauseRanges = merged
+      .filter(range => !range.centered && range.endTick - range.startTick >= GAME_PAUSE_MIN_TICKS)
+      .map(({ startTick, endTick }) => ({ startTick, endTick }));
+  }
+
+  function updateGamePauseOverlay(tick = frameTick(Math.floor(pos))) {
+    if (!gamePauseOverlay) return;
+    const visible = Boolean(data?.frames?.length)
+      && !paused
+      && !exportSession?.active
+      && gamePauseRanges.some(range => tick >= range.startTick && tick <= range.endTick);
+    if (visible === gamePauseOverlayVisible) return;
+    gamePauseOverlayVisible = visible;
+    gamePauseOverlay.classList.toggle('is-visible', visible);
+    gamePauseOverlay.setAttribute('aria-hidden', String(!visible));
+  }
+
+  function updatePauseOverlay() {
+    if (pauseOverlay) {
+      const visible = Boolean(data?.frames?.length) && paused && !exportSession?.active;
+      pauseOverlay.classList.toggle('is-visible', visible);
+      pauseOverlay.setAttribute('aria-hidden', String(!visible));
+    }
+    updateGamePauseOverlay();
+  }
+
   function setPlaying(value) {
     playing = Boolean(value) && Boolean(data);
+    paused = !playing;
     updatePlayButton();
+    updatePauseOverlay();
     if (playing) lastFrameTime = performance.now();
+    else stopAllViewerAudio();
     applyMix();
   }
 
@@ -2051,7 +2308,7 @@
   }
 
   function loop(now) {
-    if (playing && data?.frames?.length) {
+    if (!paused && playing && data?.frames?.length) {
       const delta = Math.min(Math.max(0, now - lastFrameTime), 100) / 1000;
       lastFrameTime = now;
       const before = pos;
@@ -2063,7 +2320,7 @@
       }
       const previousTick = frameTick(Math.floor(before));
       const currentTick = frameTick(Math.floor(pos));
-      if (currentTick >= previousTick) processSounds(previousTick, currentTick);
+      if (!scrubbing && currentTick >= previousTick) processSounds(previousTick, currentTick);
       draw();
     }
     requestAnimationFrame(loop);
@@ -2178,14 +2435,38 @@
   if (playButton) playButton.addEventListener('click', togglePlayback);
 
   if (seekInput) {
+    const beginScrubbing = () => {
+      if (scrubbing) return;
+      scrubbing = true;
+      stopAllViewerAudio();
+      applyMix();
+    };
+    const endScrubbing = () => {
+      if (!scrubbing) return;
+      scrubbing = false;
+      applyMix();
+    };
+    seekInput.addEventListener('pointerdown', beginScrubbing);
+    seekInput.addEventListener('keydown', event => {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+        beginScrubbing();
+      }
+    });
     seekInput.addEventListener('input', () => {
       if (!data?.frames?.length) return;
+      beginScrubbing();
       pos = Math.max(0, Math.min(data.frames.length - 1, Number(seekInput.value) || 0));
       resetPlaybackCursor(Math.floor(pos));
       hideGoal();
       if (playing && pos >= data.frames.length - 1) setPlaying(false);
       draw();
     });
+    seekInput.addEventListener('change', endScrubbing);
+    seekInput.addEventListener('pointerup', endScrubbing);
+    seekInput.addEventListener('pointercancel', endScrubbing);
+    seekInput.addEventListener('keyup', endScrubbing);
+    seekInput.addEventListener('blur', endScrubbing);
+    document.addEventListener('pointerup', endScrubbing);
   }
 
   for (const button of camButtons) {
@@ -2215,6 +2496,7 @@
 
   document.addEventListener('keydown', event => {
     if (!data || viewer.classList.contains('hidden')) return;
+    if (exportSession?.active) return;
     const target = event.target;
     const tag = target?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;
@@ -2237,6 +2519,11 @@
 
   if (typeof ResizeObserver !== 'undefined' && visual) {
     const observer = new ResizeObserver(() => {
+      if (exportSession?.active) {
+        cancelExport();
+        showExportNotice('error', t('viewer.export.failed'), t('viewer.export.errorHint'));
+        return;
+      }
       if (data) draw();
       if (coachEnabled) redrawCoach();
     });
@@ -2254,6 +2541,8 @@
     updateAudioUi();
     updatePlayButton();
     renderGoalMarkers();
+    syncExportUi();
+    if (exportMenuOpen) positionExportMenu();
     lastChatSignature = '';
     updateChat(frameTick(Math.floor(pos)));
     leagueAlertSignature = '';
@@ -2262,6 +2551,7 @@
 
   function seekViewerToTick(tick) {
     if (!data?.frames?.length) return false;
+    stopActiveSamples();
     const target = Math.max(0, Number(tick) || 0);
     let low = 0;
     let high = data.frames.length - 1;
@@ -2278,12 +2568,683 @@
     return true;
   }
 
+  // ----------------------------------------------------------- EXPORT VIDEO
+  const EXPORT_MIME_TYPES = [
+    // VP8 entrega los bloques finales al instante en Chrome/macOS. El video
+    // MP4 por hardware puede retener el búfer ~20 s al llamar a stop().
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp8',
+    'video/webm',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp9',
+    'video/mp4;codecs=avc1.640028',
+    'video/mp4;codecs=avc1.4d0028',
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4'
+  ];
+  const EXPORT_MAX_WIDTH = 1920;
+  const EXPORT_GOAL_BEFORE_TICKS = 5 * 60;
+  const EXPORT_GOAL_AFTER_TICKS = 3 * 60;
+
+  function lowerBoundTick(tick) {
+    if (!data?.frames?.length) return 0;
+    let low = 0;
+    let high = data.frames.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (frameTick(middle) < tick) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+
+  function exportFormat() {
+    if (typeof window.MediaRecorder === 'undefined') return null;
+    const supported = typeof window.MediaRecorder.isTypeSupported === 'function'
+      ? type => window.MediaRecorder.isTypeSupported(type)
+      : () => true;
+    const mimeType = EXPORT_MIME_TYPES.find(type => supported(type)) || '';
+    if (!mimeType && typeof window.MediaRecorder.isTypeSupported === 'function') return null;
+    const isMp4 = mimeType.startsWith('video/mp4');
+    return { mimeType, extension: isMp4 ? 'mp4' : 'webm' };
+  }
+
+  function exportBaseName() {
+    const raw = safeText(report?.match?.filename, t('viewer.export.defaultName'));
+    return raw
+      .replace(/\.[^.]+$/, '')
+      .replace(/[\\/:*?"<>|]+/g, '-')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80) || t('viewer.export.defaultName');
+  }
+
+  function exportFileName(session, extension) {
+    let suffix = '-clip';
+    if (session.mode === 'full') suffix = '';
+    else if (session.mode === 'goal') suffix = `-gol-${session.goalNumber}`;
+    return `${exportBaseName()}${suffix}.${extension}`;
+  }
+
+  function downloadExportBlob(blob, name) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  function exportHudText(session) {
+    const key = session.mode === 'goal'
+      ? 'viewer.export.recordingGoal'
+      : session.mode === 'full'
+        ? 'viewer.export.recordingFull'
+        : 'viewer.export.recordingClip';
+    return t(key, { number: session.goalNumber || '' });
+  }
+
+  function updateExportHud(session, elapsedMs = 0) {
+    if (!exportHud) return;
+    const elapsed = Math.max(0, elapsedMs / 1000);
+    if (exportLabel) exportLabel.textContent = exportHudText(session);
+    if (exportElapsed) exportElapsed.textContent = formatTime(elapsed);
+    if (exportRec) exportRec.hidden = false;
+    if (exportDetail) {
+      exportDetail.hidden = false;
+      if (session.status === 'finishing') exportDetail.textContent = t('viewer.export.finishing');
+      else if (session.mode === 'now') exportDetail.textContent = t('viewer.export.nowHint');
+      else exportDetail.textContent = t('viewer.export.autoHint');
+    }
+    if (exportStop) {
+      exportStop.hidden = false;
+      exportStop.disabled = session.status === 'finishing';
+      exportStop.textContent = session.status === 'finishing'
+        ? t('viewer.export.generating')
+        : (session.mode === 'now'
+          ? t('viewer.export.stopDownload')
+          : t('viewer.export.cancel'));
+    }
+    if (exportProgress) {
+      if (session.mode === 'now' || !session.duration) {
+        exportProgress.removeAttribute('value');
+      } else {
+        exportProgress.max = 100;
+        exportProgress.value = Math.min(100, (elapsed / session.duration) * 100);
+      }
+    }
+  }
+
+  function showExportHud(session) {
+    if (!exportHud) return;
+    exportHud.classList.remove('is-error', 'is-notice');
+    exportHud.hidden = false;
+    exportHud.setAttribute('aria-live', 'polite');
+    if (exportElapsed) exportElapsed.hidden = false;
+    if (exportProgress) exportProgress.hidden = false;
+    updateExportHud(session);
+  }
+
+  function hideExportHud() {
+    if (!exportHud) return;
+    exportHud.hidden = true;
+    exportHud.classList.remove('is-error', 'is-notice');
+    if (exportRec) exportRec.hidden = true;
+    if (exportElapsed) exportElapsed.hidden = true;
+    if (exportProgress) exportProgress.hidden = true;
+    if (exportDetail) {
+      exportDetail.hidden = true;
+      exportDetail.textContent = '';
+    }
+    if (exportStop) {
+      exportStop.hidden = true;
+      exportStop.disabled = false;
+    }
+  }
+
+  function hideExportNotice() {
+    hideExportHud();
+    exportNotice = null;
+  }
+
+  function showExportNotice(kind, message, detail = '', { autoHide = true } = {}) {
+    if (!exportHud) return;
+    window.clearTimeout(exportNoticeTimer);
+    exportNotice = { kind, message, detail };
+    exportHud.hidden = false;
+    exportHud.classList.toggle('is-error', kind === 'error');
+    exportHud.classList.toggle('is-notice', kind !== 'error');
+    if (exportLabel) exportLabel.textContent = message;
+    if (exportRec) exportRec.hidden = true;
+    if (exportElapsed) exportElapsed.hidden = true;
+    if (exportProgress) exportProgress.hidden = true;
+    if (exportDetail) {
+      exportDetail.hidden = !detail;
+      exportDetail.textContent = detail;
+    }
+    if (exportStop) {
+      exportStop.hidden = false;
+      exportStop.disabled = false;
+      exportStop.textContent = t('viewer.export.close');
+    }
+    if (autoHide && kind !== 'error') {
+      exportNoticeTimer = window.setTimeout(() => {
+        if (exportNotice?.message === message) hideExportNotice();
+      }, 6000);
+    }
+  }
+
+  function closeExportMenu({ focusToggle = false } = {}) {
+    if (!exportMenu || !exportMenuOpen) return;
+    exportMenuOpen = false;
+    exportMenu.hidden = true;
+    exportToggle?.setAttribute('aria-expanded', 'false');
+    if (exportGoalToggle) exportGoalToggle.setAttribute('aria-expanded', 'false');
+    if (exportGoals) exportGoals.hidden = true;
+    if (focusToggle) exportToggle?.focus({ preventScroll: true });
+  }
+
+  function positionExportMenu() {
+    if (!exportMenu || !exportToggle || exportMenu.hidden) return;
+    const margin = 12;
+    const gap = 8;
+    const button = exportToggle.getBoundingClientRect();
+    const width = Math.min(360, window.innerWidth - margin * 2);
+    exportMenu.style.width = `${Math.max(240, width)}px`;
+    const height = Math.min(exportMenu.getBoundingClientRect().height, window.innerHeight - margin * 2);
+    const left = Math.max(margin, Math.min(button.right - width, window.innerWidth - width - margin));
+    let top = button.bottom + gap;
+    if (top + height > window.innerHeight - margin) {
+      top = button.top - height - gap;
+    }
+    top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
+    exportMenu.style.left = `${left}px`;
+    exportMenu.style.top = `${top}px`;
+  }
+
+  function renderExportGoals() {
+    if (!exportGoals) return;
+    exportGoals.replaceChildren();
+    if (!goalPairs.length) {
+      if (exportGoalHint) exportGoalHint.textContent = t('viewer.export.noGoals');
+      return;
+    }
+    if (exportGoalHint) exportGoalHint.textContent = t('viewer.export.goalHint');
+    goalPairs.forEach((pair, index) => {
+      const side = goalSide(pair.event?.team || pair.team);
+      const goalNumber = index + 1;
+      const team = I18N.teamName(side, report);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'viewer-export-goal';
+      button.setAttribute('role', 'menuitem');
+      const dot = document.createElement('span');
+      dot.className = `viewer-export-goal-dot ${side}`;
+      dot.setAttribute('aria-hidden', 'true');
+      const label = document.createElement('span');
+      label.textContent = t('viewer.export.goalOption', {
+        number: goalNumber,
+        team,
+        time: goalClockLabel(pair)
+      });
+      button.append(dot, label);
+      button.addEventListener('click', () => startExport('goal', { goalIndex: index }));
+      exportGoals.appendChild(button);
+    });
+  }
+
+  function openExportMenu() {
+    if (!exportMenu || exportSession?.active) return;
+    if (!data?.frames?.length) return;
+    closeExportMenu();
+    renderExportGoals();
+    exportMenuOpen = true;
+    exportMenu.hidden = false;
+    exportToggle?.setAttribute('aria-expanded', 'true');
+    positionExportMenu();
+    const first = exportMenu.querySelector('button:not(:disabled)');
+    first?.focus({ preventScroll: true });
+  }
+
+  function toggleExportMenu() {
+    if (exportMenuOpen) closeExportMenu();
+    else openExportMenu();
+  }
+
+  function setExportControlsDisabled(disabled) {
+    if (exportToggle) exportToggle.disabled = disabled;
+    if (playButton) playButton.disabled = disabled;
+    if (seekInput) seekInput.disabled = disabled;
+    if (speedSelect) speedSelect.disabled = disabled;
+  }
+
+  function syncExportUi() {
+    if (exportToggle) exportToggle.disabled = !data?.frames?.length || Boolean(exportSession?.active);
+    if (exportFull) exportFull.disabled = !data?.frames?.length || Boolean(exportSession?.active);
+    if (exportNow) exportNow.disabled = !data?.frames?.length || Boolean(exportSession?.active);
+    const goalsAvailable = data?.frames?.length && goalPairs.length && !exportSession?.active;
+    if (exportGoalToggle) exportGoalToggle.disabled = !goalsAvailable;
+    if (exportGoalHint) {
+      exportGoalHint.textContent = goalPairs.length
+        ? t('viewer.export.goalHint')
+        : t('viewer.export.noGoals');
+    }
+    if (!goalsAvailable && exportGoals) {
+      exportGoals.hidden = true;
+      exportGoalToggle?.setAttribute('aria-expanded', 'false');
+    }
+    if (exportNotice && !exportHud?.hidden) {
+      if (exportLabel) exportLabel.textContent = exportNotice.message;
+      if (exportDetail && !exportDetail.hidden) exportDetail.textContent = exportNotice.detail;
+      if (exportStop) exportStop.textContent = t('viewer.export.close');
+    }
+  }
+
+  function startExport(mode, { goalIndex = null } = {}) {
+    if (exportSession?.active || !data?.frames?.length) return;
+    // Nunca se hereda una sesión ni temporizadores de una grabación anterior.
+    if (exportSession) cleanupExportState(exportSession);
+    let goalPair = null;
+    if (mode === 'goal') {
+      const index = Number(goalIndex);
+      if (!Number.isInteger(index) || !goalPairs[index]) return;
+      goalPair = goalPairs[index];
+    }
+    closeExportMenu();
+    hideExportNotice();
+    window.clearTimeout(exportNoticeTimer);
+    const capture = canvas.captureStream?.bind(canvas);
+    if (typeof window.MediaRecorder === 'undefined' || typeof capture !== 'function') {
+      showExportNotice('error', t('viewer.export.unsupported'), t('viewer.export.errorHint'));
+      return;
+    }
+    const format = exportFormat();
+    if (!format) {
+      showExportNotice('error', t('viewer.export.unsupported'), t('viewer.export.errorHint'));
+      return;
+    }
+
+    const firstTick = Number(data.frames[0]?.tick) || 0;
+    const lastTick = Number(data.frames[data.frames.length - 1]?.tick) || 0;
+    const goalNumber = mode === 'goal' ? Number(goalIndex) + 1 : null;
+    let startTick = firstTick;
+    let endTick = lastTick;
+    if (mode === 'goal' && goalPair) {
+      const goalTick = Number(goalPair.tick) || 0;
+      startTick = Math.max(firstTick, goalTick - EXPORT_GOAL_BEFORE_TICKS);
+      endTick = Math.min(lastTick, goalTick + EXPORT_GOAL_AFTER_TICKS);
+    } else if (mode === 'now') {
+      const currentTick = frameTick(Math.floor(pos));
+      startTick = Math.max(firstTick, Math.min(lastTick, currentTick));
+    }
+    let startIndex = lowerBoundTick(startTick);
+    let endIndex = lowerBoundTick(endTick);
+    if (mode === 'full') {
+      startIndex = 0;
+      endIndex = data.frames.length - 1;
+    } else if (mode === 'goal') {
+      startIndex = lowerBoundTick(startTick);
+      endIndex = lowerBoundTick(endTick);
+      if (endIndex < data.frames.length && frameTick(endIndex) > endTick) endIndex = Math.max(startIndex, endIndex - 1);
+      while (endIndex > startIndex && frameTick(endIndex) > endTick) endIndex -= 1;
+    } else {
+      endIndex = data.frames.length - 1;
+      startIndex = Math.max(0, Math.min(data.frames.length - 1, Math.floor(pos)));
+      if (startIndex >= data.frames.length - 1) startIndex = 0;
+    }
+    if (endIndex <= startIndex) {
+      showExportNotice('error', t('viewer.export.failed'), t('viewer.export.errorHint'));
+      return;
+    }
+
+    // Preparamos el sumidero de audio antes de crear el MediaRecorder. Si el
+    // visor está silenciado no añadimos pista: el video sale sin audio.
+    if (!muted) {
+      ensureAudioGraph();
+      ensureExportAudioDestination();
+      resumeAudioContext();
+    }
+
+    const savedSpeed = speedSelect?.value || '1';
+    setPlaying(false);
+    hideGoal();
+    pos = startIndex;
+    if (seekInput) seekInput.value = String(startIndex);
+    resetPlaybackCursor(startIndex);
+    if (speedSelect) speedSelect.value = '1';
+    draw();
+
+    const out = document.createElement('canvas');
+    const sourceW = Math.max(1, canvas.width);
+    const sourceH = Math.max(1, canvas.height);
+    const scale = Math.min(1, EXPORT_MAX_WIDTH / sourceW);
+    out.width = Math.max(1, Math.round(sourceW * scale));
+    out.height = Math.max(1, Math.round(sourceH * scale));
+    const outCtx = out.getContext('2d');
+    if (!outCtx) {
+      showExportNotice('error', t('viewer.export.failed'), t('viewer.export.errorHint'));
+      return;
+    }
+
+    const session = {
+      active: true,
+      mode,
+      goalNumber,
+      startIndex,
+      endIndex,
+      startTick: frameTick(startIndex),
+      endTick: frameTick(endIndex),
+      duration: mode === 'now' ? 0 : Math.max(0, (frameTick(endIndex) - frameTick(startIndex)) / 60),
+      canvas: out,
+      ctx: outCtx,
+      stream: null,
+      videoStream: null,
+      audioTracks: [],
+      requestDataTimer: 0,
+      stopTimer: 0,
+      recorder: null,
+      chunks: [],
+      frame: 0,
+      startedAt: 0,
+      status: 'recording',
+      finishRequested: false,
+      downloadRequested: false,
+      error: null,
+      finalized: false,
+      savedSpeed,
+      sourceW,
+      sourceH
+    };
+    exportSession = session;
+    updatePauseOverlay();
+    setExportControlsDisabled(true);
+    viewer.classList.add('is-exporting');
+    showExportHud(session);
+
+    try {
+      session.videoStream = out.captureStream(30);
+      const audioTracks = !muted && audioDestination
+        ? audioDestination.stream.getAudioTracks()
+        : [];
+      session.audioTracks = audioTracks;
+      session.stream = audioTracks.length
+        ? new MediaStream([...session.videoStream.getVideoTracks(), ...audioTracks])
+        : session.videoStream;
+      session.recorder = new window.MediaRecorder(session.stream, format.mimeType ? { mimeType: format.mimeType } : undefined);
+      session.mimeType = session.recorder.mimeType || format.mimeType;
+      if (!session.mimeType && !format.mimeType) session.mimeType = 'video/webm';
+      session.extension = String(session.mimeType || '').startsWith('video/mp4') ? 'mp4' : format.extension;
+      session.recorder.ondataavailable = event => {
+        if (event.data?.size) session.chunks.push(event.data);
+      };
+      session.recorder.onerror = event => {
+        session.error = event?.error || new Error('MediaRecorder error');
+        if (session.active) {
+          session.finishRequested = true;
+          session.downloadRequested = false;
+          requestExportStop(session, false);
+        }
+      };
+      session.recorder.onstop = () => finalizeExport(session);
+      composeExportFrame(session);
+      session.startedAt = performance.now();
+      session.recorder.start(250);
+      setPlaying(true);
+      if (!muted) void unlockViewerAudio();
+      lastFrameTime = performance.now();
+      session.frame = requestAnimationFrame(() => exportAnimationFrame(session));
+    } catch (error) {
+      console.warn('No se pudo iniciar la exportación de video:', error);
+      cleanupExportState(session);
+      showExportNotice('error', t('viewer.export.failed'), t('viewer.export.errorHint'));
+    }
+  }
+
+  function composeExportFrame(session) {
+    if (!session || !session.ctx) return;
+    const w = session.canvas.width;
+    const h = session.canvas.height;
+    session.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    session.ctx.fillStyle = '#030a12';
+    session.ctx.fillRect(0, 0, w, h);
+    session.ctx.drawImage(canvas, 0, 0, w, h);
+    if (coachEnabled && coachCanvas && coachCanvas.width && coachCanvas.height) {
+      session.ctx.drawImage(coachCanvas, 0, 0, w, h);
+    }
+  }
+
+  function exportAnimationFrame(session) {
+    if (!session || !session.active) return;
+    if (!session.startedAt) return;
+    composeExportFrame(session);
+    const elapsedMs = performance.now() - session.startedAt;
+    updateExportHud(session, elapsedMs);
+    if (session.finishRequested || (session.mode !== 'now' && session.startedAt && pos >= session.endIndex)) {
+      if (!session.finishRequested) requestExportStop(session, true);
+      else session.frame = 0;
+      return;
+    }
+    session.frame = requestAnimationFrame(() => exportAnimationFrame(session));
+  }
+
+  function requestExportStop(session, download) {
+    if (!session || !session.active || session.status === 'finishing') return;
+    session.finishRequested = true;
+    session.downloadRequested = Boolean(download);
+    session.status = 'finishing';
+    if (session.frame) {
+      cancelAnimationFrame(session.frame);
+      session.frame = 0;
+    }
+    setPlaying(false);
+    // El clic para detener sigue siendo una activación de usuario: aprovechamos
+    // para asegurar que el contexto de audio siga activo tras la grabación.
+    resumeAudioContext();
+    updateExportHud(session, performance.now() - session.startedAt);
+    const recorder = session.recorder;
+    if (recorder && recorder.state !== 'inactive') {
+      // No pedimos datos antes de stop(): el bloque final llega con el propio
+      // stop y pedirlo antes puede retrasar el cierre en grabaciones sucesivas.
+      try { recorder.stop(); } catch (error) { console.warn('No se pudo detener la grabación:', error); }
+      window.clearTimeout(session.requestDataTimer);
+      session.requestDataTimer = window.setTimeout(() => {
+        if (!session.active || session.finalized) return;
+        const pending = session.recorder;
+        if (!pending || pending.state === 'inactive') return;
+        // Red de seguridad para navegadores que dejan el grabador activo tras
+        // stop(): solicitamos el último bloque y volvemos a cerrar.
+        try { pending.requestData?.(); } catch { /* sin datos parciales */ }
+        try { pending.stop(); } catch { /* ya detenido */ }
+      }, 60);
+      // Con VP8 + bloques de 250 ms el cierre debe llegar de inmediato; esto
+      // evita que un navegador lento deje la exportación esperando más de 200 ms.
+      window.clearTimeout(session.stopTimer);
+      session.stopTimer = window.setTimeout(() => {
+        if (session.active && !session.finalized) finalizeExport(session);
+      }, 190);
+    } else {
+      window.clearTimeout(session.stopTimer);
+      session.stopTimer = window.setTimeout(() => finalizeExport(session), 0);
+    }
+  }
+
+  function finalizeExport(session) {
+    if (!session || session.finalized) return;
+    session.finalized = true;
+    const mimeType = session.mimeType || 'video/webm';
+    const blob = new Blob(session.chunks, { type: mimeType.split(';')[0] });
+    const download = session.downloadRequested && !session.error && blob.size > 0;
+    const extension = String(mimeType).startsWith('video/mp4') ? 'mp4' : (session.extension || 'webm');
+    const name = exportFileName(session, extension);
+    cleanupExportState(session);
+    if (session.error) {
+      showExportNotice('error', t('viewer.export.failed'), t('viewer.export.errorHint'));
+    } else if (!download) {
+      hideExportHud();
+    } else {
+      downloadExportBlob(blob, name);
+      showExportNotice('notice', t('viewer.export.downloaded'), name);
+    }
+  }
+
+  function cleanupExportState(session) {
+    if (!session) return;
+    session.active = false;
+    session.finalized = true;
+    window.clearTimeout(session.requestDataTimer);
+    session.requestDataTimer = 0;
+    window.clearTimeout(session.stopTimer);
+    session.stopTimer = 0;
+    if (session.frame) {
+      cancelAnimationFrame(session.frame);
+      session.frame = 0;
+    }
+    const recorder = session.recorder;
+    session.recorder = null;
+    if (recorder) {
+      // Soltamos todos los listeners antes de cualquier parada para que una
+      // sesión vieja no pueda finalizar ni descargar durante la siguiente.
+      recorder.ondataavailable = null;
+      recorder.onstop = null;
+      recorder.onerror = null;
+      recorder.onstart = null;
+      try {
+        if (recorder.state !== 'inactive') recorder.stop();
+      } catch { /* ya detenido */ }
+    }
+    try {
+      // La pista de audio pertenece al AudioContext y se reutiliza en la
+      // siguiente exportación: solo detenemos las pistas de video.
+      session.videoStream?.getVideoTracks?.().forEach(track => { track.stop(); });
+    } catch { /* sin pistas */ }
+    session.stream = null;
+    session.videoStream = null;
+    session.audioTracks = [];
+    session.chunks = [];
+    session.canvas = null;
+    session.ctx = null;
+    if (exportSession === session) exportSession = null;
+    setPlaying(false);
+    if (speedSelect) speedSelect.value = session.savedSpeed || '1';
+    if (seekInput) seekInput.disabled = false;
+    if (speedSelect) speedSelect.disabled = false;
+    if (playButton) playButton.disabled = false;
+    viewer.classList.remove('is-exporting');
+    hideExportHud();
+    syncExportUi();
+    // La rama de exportación y la salida principal son independientes. Aquí
+    // solo se reanuda el contexto si el navegador lo suspendió; nunca se
+    // desconecta ni se cierra audio.destination.
+    resumeAudioContext();
+    applyMix();
+    updateAudioUi();
+  }
+
+  // Se conserva el nombre anterior para no romper llamadas existentes.
+  function cleanupExportSession(session) {
+    cleanupExportState(session);
+  }
+
+  function cancelExport() {
+    if (!exportSession) return;
+    const session = exportSession;
+    session.downloadRequested = false;
+    requestExportStop(session, false);
+    // Cancelar no necesita el bloque final; la sesión se libera de inmediato.
+    cleanupExportState(session);
+  }
+
+  function handleExportMenuNavigation(event) {
+    if (!exportMenuOpen || !exportMenu) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeExportMenu({ focusToggle: true });
+      return;
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+    const items = Array.from(exportMenu.querySelectorAll('button:not(:disabled)'));
+    if (!items.length) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement);
+    let next = 0;
+    if (event.key === 'End') next = items.length - 1;
+    else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (event.key === 'ArrowUp') next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
+    items[next]?.focus({ preventScroll: true });
+  }
+
+  function setupExportUi() {
+    if (exportToggle) {
+      exportToggle.addEventListener('click', () => {
+        if (exportSession?.active) return;
+        toggleExportMenu();
+      });
+    }
+    if (exportMenu) {
+      exportMenu.addEventListener('keydown', handleExportMenuNavigation);
+    }
+    if (exportNow) exportNow.addEventListener('click', () => startExport('now'));
+    if (exportFull) exportFull.addEventListener('click', () => startExport('full'));
+    if (exportGoalToggle) {
+      exportGoalToggle.addEventListener('click', () => {
+        if (!exportGoals || exportGoalToggle.disabled) return;
+        const nextOpen = exportGoals.hidden;
+        renderExportGoals();
+        exportGoals.hidden = !nextOpen;
+        exportGoalToggle.setAttribute('aria-expanded', String(nextOpen));
+        if (nextOpen) {
+          exportMenu?.querySelector('.viewer-export-goal')?.focus({ preventScroll: true });
+        }
+        positionExportMenu();
+      });
+    }
+    if (exportStop) {
+      exportStop.addEventListener('click', () => {
+        if (exportSession?.active) {
+          const session = exportSession;
+          if (session.mode === 'now') {
+            requestExportStop(session, true);
+          } else {
+            cancelExport();
+          }
+          return;
+        }
+        hideExportNotice();
+      });
+    }
+    document.addEventListener('pointerdown', event => {
+      if (!exportMenuOpen) return;
+      if (exportMenu?.contains(event.target) || exportToggle?.contains(event.target)) return;
+      closeExportMenu();
+    });
+    window.addEventListener('resize', () => {
+      if (exportSession?.active) return;
+      if (exportMenuOpen) positionExportMenu();
+    });
+    window.addEventListener('scroll', () => {
+      if (exportMenuOpen) closeExportMenu();
+    }, { passive: true });
+    window.addEventListener('blur', () => {
+      if (exportMenuOpen) closeExportMenu();
+    });
+  }
+
   // ------------------------------------------------------------------- API
   window.unlockViewerAudio = unlockViewerAudio;
   window.seekViewerToTick = seekViewerToTick;
 
   window.loadViewer = (nextViewer, nextReport = null) => {
+    if (exportSession?.active) cancelExport();
+    hideExportNotice();
+    closeExportMenu();
+    window.clearTimeout(exportNoticeTimer);
+    exportNotice = null;
     hideGoal();
+    stopAllViewerAudio();
+    scrubbing = false;
     clearCoachStrokes();
     if (!nextViewer?.frames?.length) {
       setCoachEnabled(false);
@@ -2296,13 +3257,17 @@
       hideLeagueAlert();
       timeline = [];
       goalPairs = [];
+      gamePauseRanges = [];
       if (goalTrack) goalTrack.replaceChildren();
       chatMessages = [];
       lastChatSignature = '';
       pos = 0;
       playing = false;
+      paused = true;
+      updatePauseOverlay();
       applyMix();
       updateAudioUi();
+      syncExportUi();
       viewer.classList.add('hidden');
       return;
     }
@@ -2318,6 +3283,7 @@
     if (firstStadium) ensureScene(firstStadium);
     pos = 0;
     playing = false;
+    paused = true;
     lastChatSignature = '';
     lastHudSignature = '';
     chatRenderVersion += 1;
@@ -2332,6 +3298,9 @@
     syncHudIdentity();
     syncModeUi();
     buildTimeline();
+    buildGamePauseRanges();
+    if (exportGoalToggle) exportGoalToggle.disabled = !goalPairs.length;
+    syncExportUi();
     resetPlaybackCursor(0);
     if (backgroundKey && background) {
       // Forzar la medida correcta cuando el visor acaba de salir de hidden.
@@ -2345,10 +3314,12 @@
     updateAudioUi();
   };
 
+  setupExportUi();
   syncModeUi();
   syncCoachUi();
   syncHudIdentity();
   updatePlayButton();
   updateAudioUi();
+  syncExportUi();
   requestAnimationFrame(loop);
 })();

@@ -3887,6 +3887,156 @@ html[data-theme="light"] .action-panel .primary-button:disabled {
 
 .viewer-stage-visual .viewer-league-alert { pointer-events: auto; }
 
+/* Cartel de pausa: queda dentro de la cancha, por debajo de los controles
+   interactivos y sin bloquear clics. El fundido de salida dura 400 ms. */
+.viewer-pause-overlay {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .4s ease, visibility 0s linear .4s;
+}
+
+.viewer-pause-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .3s ease, visibility 0s linear 0s;
+}
+
+.viewer-pause-card {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(9px, 1.5vw, 14px);
+  max-width: 100%;
+  padding: clamp(11px, 1.8vw, 16px) clamp(18px, 3vw, 28px);
+  border: 1px solid rgba(232, 191, 106, .58);
+  border-radius: 14px;
+  background: linear-gradient(145deg, rgba(16, 38, 57, .96), rgba(5, 15, 27, .96));
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .58), 0 0 34px rgba(232, 191, 106, .12), inset 0 1px 0 rgba(255, 255, 255, .13);
+  backdrop-filter: blur(11px);
+  transform: scale(.96);
+  transition: transform .3s cubic-bezier(.2, .8, .3, 1);
+}
+
+.viewer-pause-overlay.is-visible .viewer-pause-card { transform: scale(1); }
+
+.viewer-pause-icon {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+
+.viewer-pause-icon i {
+  display: block;
+  width: 4px;
+  height: clamp(14px, 2vw, 19px);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #ffe6a3, #c4923e);
+  box-shadow: 0 0 12px rgba(232, 191, 106, .38);
+}
+
+.viewer-pause-text {
+  color: #ffe6a3;
+  font: 800 clamp(11px, 1.35vw, 17px)/1.2 Orbitron, sans-serif;
+  letter-spacing: clamp(1px, .16vw, 1.6px);
+  text-align: center;
+  text-shadow: 0 0 20px rgba(232, 191, 106, .3);
+}
+
+/* Aviso de pausa interna del partido durante la reproducción. Es un cartel
+   distinto del de pausa del reproductor y se desvanece en 400 ms al volver
+   a moverse el juego. */
+.viewer-game-pause-overlay {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .4s ease, visibility 0s linear .4s;
+}
+
+.viewer-game-pause-overlay.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .3s ease, visibility 0s linear 0s;
+}
+
+.viewer-game-pause-banner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(12px, 2.2vw, 24px);
+  width: fit-content;
+  max-width: min(92%, 760px);
+  padding: clamp(13px, 1.8vw, 18px) clamp(18px, 3.2vw, 32px);
+  border: 1px solid rgba(232, 191, 106, .32);
+  border-radius: 6px;
+  background:
+    linear-gradient(105deg, rgba(232, 191, 106, .02), rgba(232, 191, 106, .11) 22%, rgba(102, 168, 206, .07) 50%, rgba(232, 191, 106, .09) 78%, rgba(232, 191, 106, .02)),
+    linear-gradient(145deg, rgba(9, 28, 45, .96), rgba(2, 10, 19, .97));
+  box-shadow: 0 20px 55px rgba(0, 0, 0, .62), 0 0 40px rgba(38, 143, 202, .12), inset 0 1px 0 rgba(255, 255, 255, .12), inset 0 -1px 0 rgba(232, 191, 106, .14);
+  backdrop-filter: blur(12px);
+  transform: translateY(7px) scale(.985);
+  transition: transform .35s cubic-bezier(.2, .8, .3, 1);
+}
+
+.viewer-game-pause-banner::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 10%;
+  left: 10%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 230, 163, .95), transparent);
+  opacity: .8;
+}
+
+.viewer-game-pause-overlay.is-visible .viewer-game-pause-banner {
+  transform: translateY(0) scale(1);
+}
+
+.viewer-game-pause-ornament {
+  position: relative;
+  flex: none;
+  width: clamp(18px, 4vw, 52px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(232, 191, 106, .8));
+}
+
+.viewer-game-pause-ornament:last-child { transform: scaleX(-1); }
+
+.viewer-game-pause-ornament::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 4px;
+  height: 4px;
+  border: 1px solid rgba(255, 230, 163, .9);
+  background: #e8bf6a;
+  box-shadow: 0 0 10px rgba(232, 191, 106, .65);
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.viewer-game-pause-text {
+  min-width: 0;
+  color: #f7e8c3;
+  font: 800 clamp(12px, 1.55vw, 18px)/1.25 Orbitron, sans-serif;
+  letter-spacing: clamp(1.5px, .25vw, 2.4px);
+  text-align: center;
+  text-shadow: 0 0 22px rgba(232, 191, 106, .35);
+}
+
 .viewer-coach-toggle {
   display: inline-flex;
   align-items: center;
@@ -4113,4 +4263,330 @@ html[data-theme="light"] .action-panel .primary-button:disabled {
 
 @media (max-width: 760px) {
   .report-legacy-note { padding: 12px; font-size: 12px; }
+}
+
+/* ============================================================
+   VISOR · EXPORTACIÓN DE VIDEO EN EL NAVEGADOR
+   El menú vive en el body (posición fija) para no quedar recortado
+   por el escenario del visor; la grabación ocurre 100 % en el cliente.
+   ============================================================ */
+.viewer-stage > .viewer-bar .viewer-export-toggle {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.viewer-stage > .viewer-bar button:disabled,
+.viewer-stage > .viewer-bar select:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.viewer-export-menu {
+  position: fixed;
+  z-index: 1200;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(70vh, 480px);
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid rgba(232, 191, 106, .42);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(15, 38, 59, .98), rgba(3, 11, 20, .99));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .08);
+  color: #eef4fa;
+  backdrop-filter: blur(16px);
+}
+
+.viewer-export-menu[hidden] { display: none; }
+
+.viewer-export-title {
+  padding: 2px 4px 7px;
+  color: #9eb4c8;
+  font: 700 9px/1.3 Orbitron, sans-serif;
+  letter-spacing: 1.2px;
+}
+
+.viewer-export-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #eef4fa;
+  font: 400 13px/1.35 "DM Sans", Arial, sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, opacity .16s ease;
+}
+
+.viewer-export-option:hover:not(:disabled),
+.viewer-export-option:focus-visible {
+  border-color: rgba(232, 191, 106, .22);
+  background: rgba(255, 255, 255, .065);
+}
+
+.viewer-export-option:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.viewer-export-option-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(232, 191, 106, .28);
+  border-radius: 8px;
+  background: rgba(3, 10, 18, .55);
+  color: #f4d58f;
+  font: 700 15px/1 "DM Sans", Arial, sans-serif;
+}
+
+.viewer-export-option-icon-rec::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff5a4f;
+  box-shadow: 0 0 10px rgba(255, 90, 79, .55);
+}
+
+.viewer-export-option-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.viewer-export-option-copy b {
+  color: #eef4fa;
+  font: 700 12.5px/1.3 "DM Sans", Arial, sans-serif;
+}
+
+.viewer-export-option-copy small {
+  color: #95abc0;
+  font: 500 11.5px/1.45 "DM Sans", Arial, sans-serif;
+}
+
+.viewer-export-chevron {
+  flex: none;
+  margin-top: 4px;
+  color: #9eb4c8;
+  font-size: 14px;
+  line-height: 1;
+  transition: transform .16s ease;
+}
+
+.viewer-export-option[aria-expanded="true"] .viewer-export-chevron { transform: rotate(180deg); }
+
+.viewer-export-goals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  margin: 2px 0 5px 36px;
+  overflow-y: auto;
+}
+
+.viewer-export-goals[hidden] { display: none; }
+
+.viewer-export-goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(151, 185, 211, .15);
+  border-radius: 8px;
+  background: rgba(5, 18, 31, .66);
+  color: #dbe7f2;
+  font: 600 11.5px/1.35 "DM Sans", Arial, sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease;
+}
+
+.viewer-export-goal:hover,
+.viewer-export-goal:focus-visible {
+  border-color: rgba(232, 191, 106, .4);
+  background: rgba(232, 191, 106, .1);
+}
+
+.viewer-export-goal-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.viewer-export-goal-dot.red { background: #ff7d66; box-shadow: 0 0 8px rgba(255, 125, 102, .4); }
+.viewer-export-goal-dot.blue { background: #64aeff; box-shadow: 0 0 8px rgba(100, 174, 255, .4); }
+
+.viewer-export-foot {
+  margin: 7px 0 0;
+  padding: 9px 4px 1px;
+  border-top: 1px solid rgba(151, 185, 211, .14);
+  color: #8198ad;
+  font: 500 10.5px/1.45 "DM Sans", Arial, sans-serif;
+}
+
+.viewer-export-hud {
+  position: absolute;
+  z-index: 16;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(330px, calc(100% - 28px));
+  padding: 11px 12px;
+  border: 1px solid rgba(232, 191, 106, .38);
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba(12, 32, 50, .97), rgba(3, 10, 19, .98));
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .08);
+  color: #e9f1f8;
+  pointer-events: auto;
+  backdrop-filter: blur(12px);
+}
+
+.viewer-export-hud[hidden] { display: none; }
+
+.viewer-export-hud.is-error { border-color: rgba(255, 125, 102, .55); }
+
+.viewer-export-hud-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer-export-rec {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff5a4f;
+  box-shadow: 0 0 11px rgba(255, 90, 79, .65);
+  animation: viewerExportPulse 1.1s ease-in-out infinite;
+}
+
+.viewer-export-rec[hidden] { display: none; }
+
+.viewer-export-label {
+  overflow: hidden;
+  color: #f2f7fc;
+  font: 700 11.5px/1.35 "DM Sans", Arial, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-export-elapsed {
+  flex: none;
+  margin-left: auto;
+  color: #f4d58f;
+  font: 700 10.5px/1.35 Orbitron, sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.viewer-export-elapsed[hidden] { display: none; }
+
+.viewer-export-progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(151, 185, 211, .2);
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.viewer-export-progress[hidden] { display: none; }
+
+.viewer-export-progress:not([value]) {
+  background-image: linear-gradient(90deg, rgba(232, 191, 106, .1) 0 20%, rgba(232, 191, 106, .8) 45%, rgba(232, 191, 106, .1) 70% 100%);
+  background-size: 220% 100%;
+  animation: viewerExportSweep 1.2s linear infinite;
+}
+
+.viewer-export-progress::-webkit-progress-bar { background: rgba(151, 185, 211, .2); border-radius: 999px; }
+.viewer-export-progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c79a4b, #ffe6a3);
+}
+.viewer-export-progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c79a4b, #ffe6a3);
+}
+
+.viewer-export-detail {
+  margin: 0;
+  color: #9fb4c8;
+  font: 500 11px/1.45 "DM Sans", Arial, sans-serif;
+}
+
+.viewer-export-detail[hidden] { display: none; }
+
+.viewer-export-stop {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(232, 191, 106, .45);
+  border-radius: 8px;
+  background: rgba(16, 40, 59, .92);
+  color: #ffe6a3;
+  font: 700 10.5px/1 "DM Sans", Arial, sans-serif;
+  cursor: pointer;
+  transition: border-color .16s ease, background .16s ease, opacity .16s ease;
+}
+
+.viewer-export-stop:hover:not(:disabled) {
+  border-color: rgba(255, 228, 164, .8);
+  background: #16344b;
+}
+
+.viewer-export-stop:disabled { opacity: .55; cursor: wait; }
+.viewer-export-stop[hidden] { display: none; }
+
+.viewer.is-exporting .viewer-tip,
+.viewer.is-exporting .viewer-audio-hint,
+.viewer.is-exporting .viewer-league-alert { display: none; }
+
+@keyframes viewerExportPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.82); }
+}
+
+@keyframes viewerExportSweep {
+  0% { background-position: 120% 0; }
+  100% { background-position: -120% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewer-export-rec,
+  .viewer-export-progress:not([value]) { animation: none; }
+  .viewer-export-chevron,
+  .viewer-export-option { transition: none; }
+  .viewer-pause-overlay,
+  .viewer-pause-card,
+  .viewer-game-pause-overlay,
+  .viewer-game-pause-banner { transition: none; }
+}
+
+@media (max-width: 560px) {
+  .viewer-export-menu { padding: 10px; }
+  .viewer-export-hud { left: 10px; bottom: 10px; width: calc(100% - 20px); padding: 10px; }
 }

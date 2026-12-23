@@ -75,6 +75,16 @@ export async function restoreFromSupabase(dataDir) {
   return rows.length;
 }
 
+// Las repeticiones de cuenta y las públicas comparten el bucket `replays`.
+// Las de cuenta usan solo el UUID (contrato existente); las públicas se
+// separan bajo `community/` para que nunca puedan colisionar entre sí.
+function replayStoragePath(rel) {
+  if (!rel.endsWith('.json.gz')) return null;
+  if (rel.startsWith('matches/')) return rel.replace(/^matches\//, '');
+  if (rel.startsWith('community/')) return rel;
+  return null;
+}
+
 export async function downloadMatchIfMissing(dataDir, fullPath) {
   if (!supabase) return false;
   try {
@@ -85,8 +95,8 @@ export async function downloadMatchIfMissing(dataDir, fullPath) {
   }
 
   const rel = path.relative(dataDir, fullPath).replace(/\\/g, '/');
-  if (!rel.startsWith('matches/') || !rel.endsWith('.json.gz')) return false;
-  const storagePath = rel.replace(/^matches\//, '');
+  const storagePath = replayStoragePath(rel);
+  if (!storagePath) return false;
 
   try {
     const { data: blob, error } = await supabase.storage.from('replays').download(storagePath);
@@ -123,8 +133,8 @@ export async function syncFileToSupabase(dataDir, targetPath) {
     // no lo tratamos como un archivo que Supabase pueda leer.
     const stats = await fs.stat(targetPath);
     if (!stats.isFile()) return false;
-    if (rel.startsWith('matches/') && rel.endsWith('.json.gz')) {
-      const storagePath = rel.replace(/^matches\//, '');
+    const storagePath = replayStoragePath(rel);
+    if (storagePath) {
       const buffer = await fs.readFile(targetPath);
       const { error } = await supabase.storage.from('replays').upload(storagePath, buffer, { upsert: true });
       if (error) throw reportSupabaseError('subir a Storage', rel, error);
@@ -151,8 +161,9 @@ export async function deleteFileFromSupabase(dataDir, targetPath) {
   if (rel.startsWith('..')) return false;
 
   try {
-    if (rel.startsWith('matches/') && rel.endsWith('.json.gz')) {
-      const { error } = await supabase.storage.from('replays').remove([rel.replace(/^matches\//, '')]);
+    const storagePath = replayStoragePath(rel);
+    if (storagePath) {
+      const { error } = await supabase.storage.from('replays').remove([storagePath]);
       if (error) throw reportSupabaseError('borrar de Storage', rel, error);
     } else {
       const { error } = await supabase.from('vivet_files').delete().eq('file_path', rel);

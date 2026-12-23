@@ -108,6 +108,8 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
   const seconds = Math.max(0, Number(match.gameTicks || 0) / 60);
   const goals = (match.goals || []).map((g, i) => {
     const stamp = (analysis.goalTimes || []).find(t => t.match === index && t.goal === i);
+    const replayTick = Number(stamp?.replayTick);
+    const gameTicks = Number(stamp?.gameTicks);
     const rawScorer = typeof g.scorer === 'string' ? g.scorer : '';
     const ownGoal = rawScorer.endsWith(OWN_GOAL_SUFFIX);
     const scorer = safeText(ownGoal ? rawScorer.slice(0, -OWN_GOAL_SUFFIX.length) : rawScorer, 'Autor no identificado');
@@ -119,6 +121,10 @@ export function normalizeMatch(match, index, analysis, filename, { teamOverride,
     };
     return {
       time: stamp?.time || '--:--',
+      // Tick real de la repetición para saltar al fotograma exacto del gol.
+      tick: Number.isFinite(replayTick) ? replayTick : null,
+      // Reloj de juego de HaxBall: no avanza durante saques y pausas por gol.
+      gameTicks: Number.isFinite(gameTicks) ? gameTicks : null,
       type: 'GOL',
       player: scorer,
       assist,

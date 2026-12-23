@@ -396,6 +396,8 @@ struct hbr_replay *hbr_open(const char *path, const char **err)
 			if ((g->red_score > prev_red || g->blue_score > prev_blue) &&
 					r->n_goals < HBR_MAX_GOAL_TS) {
 				r->goals[r->n_goals].frame = f;
+				r->goals[r->n_goals].game_ticks =
+					(uint32_t)(g->match_timer * 60.0 + 0.5);
 				r->goals[r->n_goals].team =
 					g->red_score > prev_red ? HBR_RED : HBR_BLUE;
 				r->n_goals++;

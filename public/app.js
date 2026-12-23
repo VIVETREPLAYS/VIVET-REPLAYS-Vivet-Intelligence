@@ -33,6 +33,7 @@ let lagTestResolver = null;
 let progressTimer = null;
 const API = '/api/replays/analyze';
 const SAVE_CLIENT_API = '/api/matches/save-client-analysis';
+const COMMUNITY_SAVE_API = '/api/community/matches';
 const MAX_LOGO_INPUT = 12 * 1024 * 1024;
 const MAX_LOGO_CHARS = 218000;
 const STAT_KEY_MAP = {
@@ -167,15 +168,14 @@ function waitForAuthUser() {
   });
 }
 
-async function saveClientResult(payload) {
-  if (!window.VIVET_AUTH?.user) return false;
+async function postClientSave(api, payload, tooLargeKey) {
   const prepared = window.VIVET_CLIENT_ANALYSIS.prepareSavePayload(payload);
   if (prepared.tooLarge) {
-    const error = new Error(t('api.client_result_too_large'));
-    error.code = 'client_result_too_large';
+    const error = new Error(t(tooLargeKey));
+    error.code = tooLargeKey.replace(/^api\./, '');
     throw error;
   }
-  const response = await fetch(SAVE_CLIENT_API, {
+  const response = await fetch(api, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     credentials: 'same-origin',
@@ -187,7 +187,31 @@ async function saveClientResult(payload) {
     error.code = data?.error || 'save_failed';
     throw error;
   }
-  return Boolean(data.matchSaved);
+  return data;
+}
+
+// El endpoint de cuenta guarda también la copia pública en la misma petición,
+// para no enviar dos veces un resultado .hbr2 grande.
+async function saveClientAnalysis(payload) {
+  if (!window.VIVET_AUTH?.user) {
+    return { matchSaved: false, communitySaved: false };
+  }
+  const data = await postClientSave(SAVE_CLIENT_API, payload, 'api.client_result_too_large');
+  return {
+    matchSaved: Boolean(data.matchSaved),
+    communitySaved: Boolean(data.communitySaved)
+  };
+}
+
+// Invitados y sesiones caducadas publican directamente en la galería.
+async function saveCommunityResult(payload) {
+  const data = await postClientSave(COMMUNITY_SAVE_API, payload, 'api.community_result_too_large');
+  return Boolean(data.communitySaved);
+}
+
+async function saveClientResult(payload) {
+  const saved = await saveClientAnalysis(payload);
+  return saved.matchSaved;
 }
 
 function showTeamError(message) {
@@ -1402,20 +1426,48 @@ reviewBtn.addEventListener('click', async () => {
       payload = await analyzeOnServer({ file: selectedFile, teamIdentity, leagueMode, lagTest });
     }
     if (!payload?.ok || !payload?.report) throw new Error(t('error.invalidReport'));
+    const addSaveWarning = message => {
+      if (!message) return;
+      saveWarning = saveWarning ? new Error(`${saveWarning.message} ${message}`) : new Error(message);
+    };
     if (usedLocalAnalysis) {
       const user = await waitForAuthUser();
+      let accountSaved = false;
+      let accountFailed = false;
+      let communitySaved = false;
+      let communityFailed = false;
+      let accountResponded = false;
+      let authExpired = false;
       if (user) {
         setLoadingProgress(93);
         try {
-          payload.matchSaved = await saveClientResult(payload);
-          if (!payload.matchSaved) saveWarning = new Error(t('error.saveFailed'));
+          const saved = await saveClientAnalysis(payload);
+          accountResponded = true;
+          accountSaved = saved.matchSaved;
+          communitySaved = saved.communitySaved;
         } catch (error) {
-          saveWarning = error;
-          payload.matchSaved = false;
+          accountFailed = true;
+          authExpired = error?.code === 'not_authenticated';
+          addSaveWarning(error?.message || t('error.saveFailed'));
         }
-      } else {
-        payload.matchSaved = false;
+        if (!accountSaved && !accountFailed) addSaveWarning(t('error.saveFailed'));
       }
+      // La cuenta ya publica en la misma petición. Se reintenta por la ruta
+      // pública cuando expiró la sesión o el servidor no pudo publicar.
+      if (!communitySaved && (!user || authExpired || accountResponded)) {
+        try {
+          communitySaved = await saveCommunityResult(payload);
+        } catch (error) {
+          communityFailed = true;
+          console.warn('[VIVET Replays] No se pudo publicar el partido en la comunidad:', error);
+          addSaveWarning(error?.message || t('error.communitySaveFailed'));
+        }
+      }
+      if (!communitySaved && !communityFailed) addSaveWarning(t('error.communitySaveFailed'));
+      payload.matchSaved = accountSaved;
+      payload.communitySaved = communitySaved;
+    } else if (payload.communitySaved === false) {
+      addSaveWarning(t('error.communitySaveFailed'));
     }
     clearInterval(progressTimer);
     progressTimer = null;
@@ -1428,6 +1480,7 @@ reviewBtn.addEventListener('click', async () => {
     renderReport(payload.report);
     window.loadViewer(payload.viewer, payload.report);
     if (payload.matchSaved) document.dispatchEvent(new CustomEvent('vivet:matches-changed'));
+    if (payload.communitySaved) document.dispatchEvent(new CustomEvent('vivet:community-changed'));
     if (saveWarning) showError(saveWarning.message || t('error.saveFailed'));
   } catch (error) {
     const networkFailure = error instanceof TypeError || /failed to fetch|networkerror/i.test(String(error?.message || ''));
